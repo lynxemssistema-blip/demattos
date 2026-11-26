@@ -389,7 +389,7 @@ function AdminWhatsAppContent() {
             spread: 60,
             origin: { y: 0.6 }
           });
-        } catch (e) {}
+        } catch (e) { }
         const detailsRes = await evolutionApi.getInstanceDetails();
         if (detailsRes.success) {
           setInstanceDetails(detailsRes.instance);
@@ -400,7 +400,7 @@ function AdminWhatsAppContent() {
 
       setConnectionState(newState);
       prevStateRef.current = newState;
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleRefreshQrCode = async () => {
@@ -640,7 +640,7 @@ function AdminWhatsAppContent() {
     }
   };
 
-    const handleSendLogoTest = async () => {
+  const handleSendLogoTest = async () => {
     if (connectionState !== 'open') {
       toast.warning('O WhatsApp precisa estar conectado para disparar o teste.');
       return;
@@ -895,7 +895,7 @@ function AdminWhatsAppContent() {
           const rk = String(r.telefone_cliente || '').replace(/\D/g, '').slice(-8);
           if (rk.length === 8) liveBlockedKeys.add(rk);
         });
-      } catch {}
+      } catch { }
     }
 
     campaignStopRef.current = false;
@@ -1078,7 +1078,7 @@ function AdminWhatsAppContent() {
       toast.success('🎉 Campanha concluída com sucesso!');
       try {
         confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      } catch (e) {}
+      } catch (e) { }
     }
   };
 
@@ -1128,7 +1128,7 @@ function AdminWhatsAppContent() {
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white p-4 sm:p-6 lg:p-8">
       <div className="max-w-6xl mx-auto space-y-6">
-        
+
         {/* Cabeçalho */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#222] pb-6">
           <div className="flex items-center gap-3">
@@ -1422,10 +1422,10 @@ function AdminWhatsAppContent() {
           {/* ==================== ABA 2: MODELOS & SPINTAX ==================== */}
           <TabsContent value="templates" className="space-y-6 m-0">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              
+
               {/* Coluna Esquerda: Editor de Templates */}
               <div className="lg:col-span-7 space-y-6">
-                
+
                 {/* Seleção do Tipo de Template */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-[#222] pb-3">
                   <Button
@@ -1786,7 +1786,7 @@ function AdminWhatsAppContent() {
           {/* ==================== ABA 3: PARÂMETROS DE DISPARO & LEMBRETES ==================== */}
           <TabsContent value="regras" className="space-y-6 m-0">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+
               {/* Bloco: Parâmetros do Lembrete Principal */}
               <Card className="bg-[#141414] border-[#222]">
                 <CardHeader>
@@ -2048,7 +2048,7 @@ function AdminWhatsAppContent() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* COLUNA ESQUERDA (7 colunas): Configurações, Imagem, Texto e Segmentação */}
               <div className="lg:col-span-7 space-y-6">
-                
+
                 {/* 1. Imagem da Campanha */}
                 <Card className="bg-[#141414] border-[#222]">
                   <CardHeader className="pb-3 border-b border-[#222]">
@@ -2211,11 +2211,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('clientes_app_15')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'clientes_app_15'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'clientes_app_15'
                               ? 'bg-[#1a231d] border-[#25D366] text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Inativos 15+ dias</p>
                           <p className="text-[11px] text-[#25D366] font-mono mt-0.5">
@@ -2227,11 +2226,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('clientes_app_30')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'clientes_app_30'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'clientes_app_30'
                               ? 'bg-[#251f15] border-amber-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Inativos 30+ dias</p>
                           <p className="text-[11px] text-amber-400 font-mono mt-0.5">
@@ -2243,11 +2241,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('clientes_app_todos')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'clientes_app_todos'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'clientes_app_todos'
                               ? 'bg-[#17212e] border-emerald-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Todos do App</p>
                           <p className="text-[11px] text-emerald-400 font-mono mt-0.5">
@@ -2272,11 +2269,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('leads_agenda_30')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'leads_agenda_30'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'leads_agenda_30'
                               ? 'bg-[#241a29] border-purple-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Lote Seguro (30 Leads)</p>
                           <p className="text-[11px] text-purple-400 font-mono mt-0.5">
@@ -2288,11 +2284,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('leads_agenda_50')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'leads_agenda_50'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'leads_agenda_50'
                               ? 'bg-[#241a29] border-purple-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Lote Médio (50 Leads)</p>
                           <p className="text-[11px] text-purple-400 font-mono mt-0.5">
@@ -2304,11 +2299,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('leads_agenda_todos')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'leads_agenda_todos'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'leads_agenda_todos'
                               ? 'bg-[#241a29] border-purple-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Todos os Leads</p>
                           <p className="text-[11px] text-purple-400 font-mono mt-0.5">
@@ -2325,11 +2319,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('todos')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'todos'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'todos'
                               ? 'bg-[#17212e] border-blue-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Toda a Base Consolidada</p>
                           <p className="text-[11px] text-blue-400 font-mono mt-0.5">
@@ -2341,11 +2334,10 @@ function AdminWhatsAppContent() {
                         <button
                           type="button"
                           onClick={() => setMarketingSegment('teste')}
-                          className={`p-3 rounded-lg border text-left transition-all ${
-                            marketingSegment === 'teste'
+                          className={`p-3 rounded-lg border text-left transition-all ${marketingSegment === 'teste'
                               ? 'bg-[#291b29] border-pink-500 text-white shadow-md'
                               : 'bg-[#18181b] border-[#333] text-gray-300 hover:bg-[#202024]'
-                          }`}
+                            }`}
                         >
                           <p className="text-xs font-bold">Somente Teste</p>
                           <p className="text-[11px] text-pink-400 font-mono mt-0.5">
@@ -2571,22 +2563,20 @@ function AdminWhatsAppContent() {
                     <button
                       type="button"
                       onClick={() => { setContactsFilterTab('todos'); setContactsVisibleLimit(60); }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-                        contactsFilterTab === 'todos'
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all ${contactsFilterTab === 'todos'
                           ? 'bg-[#D4AF37] text-black font-bold shadow'
                           : 'text-gray-400 hover:text-white'
-                      }`}
+                        }`}
                     >
                       Todos ({clientesAppList.length + leadsAgendaList.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => { setContactsFilterTab('clientes_app'); setContactsVisibleLimit(60); }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                        contactsFilterTab === 'clientes_app'
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${contactsFilterTab === 'clientes_app'
                           ? 'bg-emerald-600 text-white font-bold shadow'
                           : 'text-emerald-400 hover:text-emerald-300'
-                      }`}
+                        }`}
                     >
                       <span className="w-2 h-2 rounded-full bg-emerald-400" />
                       Clientes do App ({clientesAppList.length})
@@ -2594,11 +2584,10 @@ function AdminWhatsAppContent() {
                     <button
                       type="button"
                       onClick={() => { setContactsFilterTab('leads_agenda'); setContactsVisibleLimit(60); }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                        contactsFilterTab === 'leads_agenda'
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${contactsFilterTab === 'leads_agenda'
                           ? 'bg-purple-600 text-white font-bold shadow'
                           : 'text-purple-400 hover:text-purple-300'
-                      }`}
+                        }`}
                     >
                       <span className="w-2 h-2 rounded-full bg-purple-400" />
                       Leads Masculinos ({leadsAgendaList.length})
@@ -2606,22 +2595,20 @@ function AdminWhatsAppContent() {
                     <button
                       type="button"
                       onClick={() => { setContactsFilterTab('convertidos_link'); setContactsVisibleLimit(60); }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                        contactsFilterTab === 'convertidos_link'
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${contactsFilterTab === 'convertidos_link'
                           ? 'bg-[#25D366] text-black font-bold shadow'
                           : 'text-[#25D366] hover:text-emerald-300'
-                      }`}
+                        }`}
                     >
                       🎯 Convertidos Link ({[...clientesAppList, ...leadsAgendaList].filter(c => c.cadastradoViaWhatsApp).length})
                     </button>
                     <button
                       type="button"
                       onClick={() => { setContactsFilterTab('enviados_24h'); setContactsVisibleLimit(60); }}
-                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${
-                        contactsFilterTab === 'enviados_24h'
+                      className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 ${contactsFilterTab === 'enviados_24h'
                           ? 'bg-amber-500 text-black font-bold shadow'
                           : 'text-amber-400 hover:text-amber-300'
-                      }`}
+                        }`}
                     >
                       ⏳ Bloqueados 24h ({[...clientesAppList, ...leadsAgendaList].filter(c => !isElegivelForaJanela24h(c)).length})
                     </button>
@@ -2836,7 +2823,7 @@ function AdminWhatsAppContent() {
             </Card>
           </TabsContent>
 
-          
+
           {/* ==================== ABA 4: LOGOTIPO & IDENTIDADE VISUAL ==================== */}
           <TabsContent value="logo" className="space-y-6 m-0">
             <Card className="bg-[#141414] border-[#222]">
@@ -3040,7 +3027,7 @@ function AdminWhatsAppContent() {
             </Card>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+
               {/* Regra 1: Simulação Humana (Digitando + Jitter) */}
               <Card className="bg-[#141414] border-[#222]">
                 <CardHeader>
