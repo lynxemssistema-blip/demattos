@@ -62,7 +62,8 @@ export const base44 = {
         role,
         isAdmin,
         ai_credits: profile?.ai_credits || 0,
-        profissao: profile?.profissao || null
+        profissao: profile?.profissao || null,
+        must_change_password: !!user.user_metadata?.must_change_password
       };
     },
     async logout(redirectUrl) {

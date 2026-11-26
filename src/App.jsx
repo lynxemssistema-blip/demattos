@@ -7,7 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClientInstance } from '@/lib/query-client'
 import NavigationTracker from '@/lib/NavigationTracker'
 import { pagesConfig } from './pages.config'
-import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 // useLocation used in AuthenticatedApp for AnimatePresence
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
@@ -25,8 +25,15 @@ const LayoutWrapper = ({ children, currentPageName }) => Layout ?
   : <>{children}</>;
 
 const AuthenticatedApp = () => {
-  const { isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
+  const { user, isLoadingAuth, isLoadingPublicSettings, authError, navigateToLogin } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  React.useEffect(() => {
+    if (!isLoadingAuth && user?.must_change_password && location.pathname.toLowerCase() !== '/login') {
+      navigate('/Login?mode=reset', { replace: true });
+    }
+  }, [isLoadingAuth, user?.must_change_password, location.pathname, navigate]);
 
   // Capturar automaticamente entrada via link de convite do WhatsApp (?origem=whatsapp, ?ref=whatsapp, ?utm_source=whatsapp)
   React.useEffect(() => {

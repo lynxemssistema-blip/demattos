@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { base44 } from '@/api/base44Client';
 import { supabase, supabaseAdmin } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,7 @@ import { toast } from 'sonner';
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { checkAppState } = useAuth();
+  const { user, checkAppState, logout } = useAuth();
 
   const queryParams = new URLSearchParams(location.search);
   const redirectUrl = queryParams.get('redirect') || '/';
@@ -28,9 +29,11 @@ export default function Login() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [nome, setNome] = useState('');
   const [telefone, setTelefone] = useState('');
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+  const [tempPasswordBanner, setTempPasswordBanner] = useState('');
 
   useEffect(() => {
-    if (queryParams.get('mode') === 'reset' || (location.hash && location.hash.includes('type=recovery'))) {
+    if (queryParams.get('mode') === 'reset' || (location.hash && location.hash.includes('type=recovery')) || user?.must_change_password) {
       setMode('reset');
     }
     const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
@@ -41,7 +44,7 @@ export default function Login() {
     return () => {
       authListener?.subscription?.unsubscribe();
     };
-  }, [location]);
+  }, [location, user?.must_change_password]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -64,8 +67,18 @@ export default function Login() {
         throw error;
       }
 
-      toast.success('Login realizado com sucesso!');
+      const mustChange = !!data?.user?.user_metadata?.must_change_password;
       if (checkAppState) await checkAppState();
+
+      if (mustChange) {
+        setTempPasswordBanner('');
+        setPassword('');
+        setMode('reset');
+        toast.info('Acesso liberado! Agora digite sua nova senha pessoal.');
+        return;
+      }
+
+      toast.success('Login realizado com sucesso!');
 
       // Redireciona para onde o usuário queria ir
       setTimeout(() => {
@@ -161,21 +174,32 @@ export default function Login() {
 
   const handleForgotPassword = async (e) => {
     e.preventDefault();
-    if (!email) {
-      toast.error('Informe seu e-mail para recuperação.');
+    if (!recoveryIdentifier.trim()) {
+      toast.error('Informe seu e-mail ou WhatsApp cadastrado.');
       return;
     }
 
     try {
       setLoading(true);
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-        redirectTo: `${window.location.origin}/Login?mode=reset`
+      const res = await base44.functions.invoke('solicitarSenhaTemporaria', {
+        identificador: recoveryIdentifier.trim()
       });
-      if (error) throw error;
-      toast.success('Instruções de recuperação enviadas para o seu e-mail.');
+
+      if (!res?.data?.success) {
+        throw new Error(res?.data?.error || 'Não foi possível enviar a senha temporária.');
+      }
+
+      if (res.data.email) {
+        setEmail(res.data.email);
+      }
+      setPassword('');
+      setTempPasswordBanner(
+        `Senha temporária enviada para o WhatsApp ${res.data.maskedPhone}! Digite a senha recebida abaixo para entrar e cadastrar sua nova senha.`
+      );
+      toast.success('Senha temporária enviada no seu WhatsApp!');
       setMode('login');
     } catch (err) {
-      toast.error(err.message || 'Erro ao solicitar recuperação.');
+      toast.error(err.message || 'Erro ao enviar senha temporária.');
     } finally {
       setLoading(false);
     }
@@ -199,15 +223,23 @@ export default function Login() {
     try {
       setLoading(true);
       const { data, error } = await supabase.auth.updateUser({
-        password: newPassword
+        password: newPassword,
+        data: {
+          must_change_password: false,
+          temp_password_issued_at: null
+        }
       });
       if (error) throw error;
 
-      toast.success('Senha atualizada com sucesso! Você já está conectado.');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTempPasswordBanner('');
+      toast.success('Nova senha salva com sucesso! Você já está conectado.');
       if (checkAppState) await checkAppState();
+      const targetUrl = (redirectUrl && !redirectUrl.toLowerCase().startsWith('/login')) ? redirectUrl : '/';
       setTimeout(() => {
-        navigate(redirectUrl);
-      }, 500);
+        navigate(targetUrl);
+      }, 400);
     } catch (err) {
       console.error('Erro ao redefinir senha:', err);
       toast.error(err.message || 'Erro ao redefinir senha.');
@@ -266,7 +298,10 @@ export default function Login() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMode('signup')}
+                  onClick={() => {
+                    setTempPasswordBanner('');
+                    setMode('signup');
+                  }}
                   className={`flex-1 py-2 text-sm font-medium rounded-md transition-all ${
                     mode === 'signup'
                       ? 'bg-[#D4AF37] text-black shadow-md'
@@ -280,7 +315,7 @@ export default function Login() {
 
             {mode === 'forgot' && (
               <CardTitle className="text-xl text-center text-[#D4AF37]">
-                Recuperar Senha
+                Recuperar Senha via WhatsApp
               </CardTitle>
             )}
           </CardHeader>
@@ -289,6 +324,12 @@ export default function Login() {
             {/* Formulário de Login */}
             {mode === 'login' && (
               <form onSubmit={handleLogin} className="space-y-4">
+                {tempPasswordBanner && (
+                  <div className="rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 p-3 text-xs text-amber-200 leading-relaxed">
+                    {tempPasswordBanner}
+                  </div>
+                )}
+
                 <div className="space-y-2">
                   <Label className="text-xs uppercase tracking-wider text-gray-400">E-mail</Label>
                   <div className="relative">
@@ -309,7 +350,10 @@ export default function Login() {
                     <Label className="text-xs uppercase tracking-wider text-gray-400">Senha</Label>
                     <button
                       type="button"
-                      onClick={() => setMode('forgot')}
+                      onClick={() => {
+                        setRecoveryIdentifier(email);
+                        setMode('forgot');
+                      }}
                       className="text-xs text-[#D4AF37] hover:underline"
                     >
                       Esqueceu a senha?
@@ -424,23 +468,23 @@ export default function Login() {
               </form>
             )}
 
-            {/* Recuperação de Senha */}
+            {/* Recuperação de Senha via WhatsApp */}
             {mode === 'forgot' && (
               <form onSubmit={handleForgotPassword} className="space-y-4">
                 <p className="text-gray-400 text-sm">
-                  Informe o e-mail cadastrado. Enviaremos um link para você redefinir sua senha.
+                  Informe seu e-mail ou WhatsApp cadastrado. Enviaremos uma senha temporária no seu WhatsApp para você entrar e criar sua nova senha.
                 </p>
 
                 <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-gray-400">E-mail</Label>
+                  <Label className="text-xs uppercase tracking-wider text-gray-400">E-mail ou WhatsApp</Label>
                   <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+                    <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
                     <Input
-                      type="email"
+                      type="text"
                       required
-                      placeholder="seu@email.com"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="seu@email.com ou (31) 99999-9999"
+                      value={recoveryIdentifier}
+                      onChange={(e) => setRecoveryIdentifier(e.target.value)}
                       className="pl-10 bg-black/50 border-white/10 text-white placeholder:text-gray-600 focus:border-[#D4AF37]"
                     />
                   </div>
@@ -451,7 +495,14 @@ export default function Login() {
                   disabled={loading}
                   className="w-full bg-[#D4AF37] hover:bg-[#B8973D] text-black font-semibold py-6"
                 >
-                  {loading ? 'Enviando...' : 'Enviar Link de Recuperação'}
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                      Enviando...
+                    </>
+                  ) : (
+                    'Enviar Senha Temporária no WhatsApp'
+                  )}
                 </Button>
 
                 <div className="text-center pt-2">
@@ -469,9 +520,15 @@ export default function Login() {
             {/* Redefinição de Nova Senha */}
             {mode === 'reset' && (
               <form onSubmit={handleResetPassword} className="space-y-4">
-                <p className="text-gray-300 text-sm">
-                  Crie sua nova senha segura para acessar sua conta na Barbearia DeMattos.
-                </p>
+                {user?.must_change_password ? (
+                  <div className="rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 p-3 text-xs text-amber-200 leading-relaxed">
+                    Acesso com senha temporária confirmado! Digite abaixo sua nova senha pessoal para continuar usando o app.
+                  </div>
+                ) : (
+                  <p className="text-gray-300 text-sm">
+                    Crie sua nova senha segura para acessar sua conta na Barbearia DeMattos.
+                  </p>
+                )}
 
                 <div className="space-y-2">
                   <Label className="text-xs uppercase tracking-wider text-gray-400">Nova Senha (mínimo 6 caracteres)</Label>
@@ -521,10 +578,15 @@ export default function Login() {
                 <div className="text-center pt-2">
                   <button
                     type="button"
-                    onClick={() => setMode('login')}
+                    onClick={async () => {
+                      if (user?.must_change_password && logout) {
+                        await logout(false);
+                      }
+                      setMode('login');
+                    }}
                     className="text-sm text-gray-400 hover:text-white underline"
                   >
-                    Voltar para o login
+                    {user?.must_change_password ? 'Sair e voltar para o login' : 'Voltar para o login'}
                   </button>
                 </div>
               </form>

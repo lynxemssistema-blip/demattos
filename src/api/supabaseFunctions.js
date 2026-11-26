@@ -1,5 +1,5 @@
 import { supabase, supabaseAdmin } from '@/lib/supabaseClient';
-import { evolutionApi } from '@/api/evolutionClient';
+import { evolutionApi, normalizeAndValidatePhone } from '@/api/evolutionClient';
 import {
   getBrazilDateString,
   getBrazilYearMonth,
@@ -9,9 +9,222 @@ import {
   formatLocalDateYYYYMMDD,
 } from '@/lib/brazilTime';
 
+function generateTemporaryPassword() {
+  const digits = [];
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    const arr = new Uint32Array(6);
+    globalThis.crypto.getRandomValues(arr);
+    for (let i = 0; i < 6; i++) digits.push(arr[i] % 10);
+  } else {
+    for (let i = 0; i < 6; i++) digits.push(Math.floor(Math.random() * 10));
+  }
+  return `DM${digits.join('')}`;
+}
+
+function maskPhoneForDisplay(digits) {
+  const clean = String(digits || '').replace(/\D/g, '');
+  if (clean.length < 4) return '••••';
+  return `••••-${clean.slice(-4)}`;
+}
+
+async function findAllAuthUsers() {
+  const allUsers = [];
+  for (let page = 1; page <= 20; page++) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) break;
+    const batch = data?.users || [];
+    allUsers.push(...batch);
+    if (batch.length < 200) break;
+  }
+  return allUsers;
+}
+
 export async function invokeSupabaseFunction(functionName, params = {}) {
   try {
     switch (functionName) {
+      case 'solicitarSenhaTemporaria': {
+        const identificador = String(params?.identificador || params?.email || '').trim();
+        if (!identificador) {
+          return { data: { success: false, error: 'Informe seu e-mail ou WhatsApp cadastrado.' } };
+        }
+
+        const authUsers = await findAllAuthUsers();
+        let authUser = null;
+        let clienteRow = null;
+        let profRow = null;
+        let resolvedEmail = '';
+        let displayName = 'Cliente';
+        let candidatePhones = [];
+
+        if (identificador.includes('@')) {
+          const cleanEmail = identificador.toLowerCase();
+          authUser = authUsers.find(u => (u.email || '').toLowerCase().trim() === cleanEmail) || null;
+          const [cliRes, profRes] = await Promise.all([
+            supabaseAdmin.from('cliente').select('id, nome, email, telefone').ilike('email', cleanEmail).limit(1).maybeSingle(),
+            supabaseAdmin.from('profissional').select('id, nome, email, telefone').ilike('email', cleanEmail).limit(1).maybeSingle()
+          ]);
+          clienteRow = cliRes.data || null;
+          profRow = profRes.data || null;
+
+          if (!authUser && !clienteRow && !profRow) {
+            return { data: { success: false, error: 'Não encontramos nenhuma conta cadastrada com este e-mail.' } };
+          }
+
+          resolvedEmail = (authUser?.email || clienteRow?.email || profRow?.email || cleanEmail).toLowerCase().trim();
+          displayName = clienteRow?.nome || profRow?.nome || authUser?.user_metadata?.full_name || 'Cliente';
+          candidatePhones = [clienteRow?.telefone, profRow?.telefone, authUser?.user_metadata?.phone, authUser?.phone].filter(Boolean);
+        } else {
+          const rawDigits = identificador.replace(/\D/g, '');
+          if (rawDigits.length < 10) {
+            return { data: { success: false, error: 'Informe um e-mail válido ou telefone com DDD (mínimo 10 dígitos).' } };
+          }
+
+          const last8 = rawDigits.slice(-8);
+          const [cliRes, profRes] = await Promise.all([
+            supabaseAdmin.from('cliente').select('id, nome, email, telefone').ilike('telefone', `%${last8}%`).limit(5),
+            supabaseAdmin.from('profissional').select('id, nome, email, telefone').ilike('telefone', `%${last8}%`).limit(5)
+          ]);
+
+          const cliRows = cliRes.data || [];
+          clienteRow = cliRows.find(c => c.email && !c.email.endsWith('@cliente.demattos')) || cliRows[0] || null;
+          profRow = (profRes.data || [])[0] || null;
+
+          authUser = authUsers.find(u =>
+            [u.phone, u.user_metadata?.phone].some(p => String(p || '').replace(/\D/g, '').endsWith(last8))
+          ) || null;
+
+          if (!authUser) {
+            const possibleEmails = [clienteRow?.email, profRow?.email]
+              .filter(Boolean)
+              .map(e => e.toLowerCase().trim());
+            if (possibleEmails.length > 0) {
+              authUser = authUsers.find(u => possibleEmails.includes((u.email || '').toLowerCase().trim())) || null;
+            }
+          }
+
+          resolvedEmail = (
+            authUser?.email ||
+            (clienteRow?.email && !clienteRow.email.endsWith('@cliente.demattos') ? clienteRow.email : '') ||
+            profRow?.email ||
+            ''
+          ).toLowerCase().trim();
+
+          if (!authUser && !resolvedEmail) {
+            return {
+              data: {
+                success: false,
+                error: 'Não encontramos uma conta com login vinculada a este WhatsApp. Crie uma conta na aba "Criar Conta".'
+              }
+            };
+          }
+
+          displayName = clienteRow?.nome || profRow?.nome || authUser?.user_metadata?.full_name || 'Cliente';
+          candidatePhones = [clienteRow?.telefone, profRow?.telefone, authUser?.user_metadata?.phone, authUser?.phone].filter(Boolean);
+        }
+
+        let validPhone = null;
+        for (const p of candidatePhones) {
+          const norm = normalizeAndValidatePhone(p);
+          if (norm.valid) {
+            validPhone = norm;
+            break;
+          }
+        }
+
+        if (!validPhone) {
+          return {
+            data: {
+              success: false,
+              error: 'Sua conta não possui um número de WhatsApp válido cadastrado. Fale com a barbearia pelo (31) 97365-1924 para atualizar seu cadastro.'
+            }
+          };
+        }
+
+        // Verificar conexão e WhatsApp ativo ANTES de alterar a senha do usuário
+        const instanceName = evolutionApi.getInstanceName();
+        const conn = await evolutionApi.ensureInstanceConnected(instanceName, { force: true });
+        if (!conn.connected) {
+          return {
+            data: {
+              success: false,
+              error: 'O envio automático pelo WhatsApp está temporariamente indisponível. Tente novamente em instantes ou fale com a barbearia pelo (31) 97365-1924.'
+            }
+          };
+        }
+
+        const waCheck = await evolutionApi.resolveValidWhatsAppNumber(validPhone.number, instanceName);
+        if (!waCheck.valid || !waCheck.number) {
+          return {
+            data: {
+              success: false,
+              error: 'O telefone cadastrado na sua conta não possui WhatsApp ativo. Fale com a barbearia pelo (31) 97365-1924.'
+            }
+          };
+        }
+
+        const tempPassword = generateTemporaryPassword();
+
+        if (authUser) {
+          const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
+            password: tempPassword,
+            email_confirm: true,
+            user_metadata: {
+              ...(authUser.user_metadata || {}),
+              must_change_password: true,
+              temp_password_issued_at: new Date().toISOString()
+            }
+          });
+          if (updErr) throw updErr;
+        } else {
+          const { error: createErr } = await supabaseAdmin.auth.admin.createUser({
+            email: resolvedEmail,
+            password: tempPassword,
+            email_confirm: true,
+            user_metadata: {
+              full_name: displayName,
+              phone: waCheck.number,
+              must_change_password: true,
+              temp_password_issued_at: new Date().toISOString()
+            }
+          });
+          if (createErr) throw createErr;
+        }
+
+        const primeiroNome = String(displayName || 'Cliente').trim().split(/\s+/)[0];
+        const msgTexto = `💈 *Barbearia DeMattos* — *Recuperação de Acesso*\n\nOlá, *${primeiroNome}*!\n\nSua senha temporária para entrar no aplicativo é:\n🔑 *${tempPassword}*\n\n📧 *E-mail de acesso:* ${resolvedEmail}\n\n📲 Acesse: https://demattos.lynxems.com.br/Login\nAssim que entrar com esta senha temporária, o aplicativo já solicitará que você digite sua nova senha pessoal.`;
+
+        const sendRes = await evolutionApi.sendTextMessage(
+          waCheck.number,
+          msgTexto,
+          instanceName,
+          { alreadyValidated: true, hasCountryCodeHint: true }
+        );
+
+        if (!sendRes?.success) {
+          return {
+            data: {
+              success: false,
+              error: 'Não foi possível enviar a senha temporária no WhatsApp agora. Tente novamente em instantes.'
+            }
+          };
+        }
+
+        const msgLog = msgTexto.replace(tempPassword, '********');
+        await evolutionApi._logSentNotification(waCheck.number, msgLog, {
+          tipo: 'recuperacao_senha',
+          modo_operacao: 'oficial',
+          cliente_original: displayName
+        });
+
+        return {
+          data: {
+            success: true,
+            email: resolvedEmail,
+            maskedPhone: maskPhoneForDisplay(waCheck.number)
+          }
+        };
+      }
+
       case 'getHomeData': {
         const [
           heroRes,
