@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
-import { supabase, supabaseAdmin } from '@/lib/supabaseClient';
+import { supabase } from '@/lib/supabaseClient';
 import { useAuth } from '@/lib/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -121,21 +121,12 @@ export default function Login() {
 
       if (error) throw error;
 
-      // Verificar se o cliente veio pelo link de convite do WhatsApp ou se já recebeu convite em conversa_whatsapp
+      // Verificar se o cliente veio pelo link de convite do WhatsApp
       const rawTel = (telefone || '').replace(/\D/g, '');
       let veioDoWhatsApp = false;
       try {
         if (window.localStorage.getItem('demattos_origem_whatsapp') === 'true') {
           veioDoWhatsApp = true;
-        } else if (rawTel.length >= 8) {
-          const { data: convMsgs } = await supabaseAdmin
-            .from('conversa_whatsapp')
-            .select('id, dados_extraidos')
-            .ilike('telefone_cliente', `%${rawTel.slice(-8)}%`)
-            .limit(10);
-          if ((convMsgs || []).some(r => !r.dados_extraidos?.status || r.dados_extraidos.status === 'enviado')) {
-            veioDoWhatsApp = true;
-          }
         }
       } catch {
         // Segue normalmente
@@ -154,8 +145,16 @@ export default function Login() {
 
       if (clienteErr) {
         console.warn('Registro de cliente criado com aviso:', clienteErr.message);
-      } else if (veioDoWhatsApp) {
-        try { window.localStorage.removeItem('demattos_origem_whatsapp'); } catch {}
+      } else {
+        if (veioDoWhatsApp) {
+          try { window.localStorage.removeItem('demattos_origem_whatsapp'); } catch {}
+        } else if (rawTel.length >= 8) {
+          try {
+            await supabase.rpc('marcar_origem_whatsapp_rpc', { p_telefone: rawTel });
+          } catch {
+            // Não bloqueia cadastro
+          }
+        }
       }
 
       toast.success('Conta criada com sucesso!');

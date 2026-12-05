@@ -1,4 +1,4 @@
-import { supabase, supabaseAdmin } from '@/lib/supabaseClient';
+import { supabase } from '@/lib/supabaseClient';
 import { getBrazilHour, getBrazilMinutesNow, getBrazilNowParts } from '@/lib/brazilTime';
 import { extractCleanFirstName } from '@/lib/brazilianMaleNames';
 
@@ -108,8 +108,6 @@ export function ensureWhatsAppTrackingLink(text) {
   );
 }
 
-const DEFAULT_API_URL = import.meta.env.VITE_EVOLUTION_API_URL || 'https://evo.lynxems.com.br';
-const DEFAULT_API_KEY = import.meta.env.VITE_EVOLUTION_API_KEY || 'F10230BCFE78-4B5A-80F3-789AD4E58B79';
 const DEFAULT_INSTANCE = import.meta.env.VITE_EVOLUTION_INSTANCE || 'DeMattos';
 export const LUAN_DEFAULT_PHONE = '5531973651924';
 export const DEFAULT_LOGO_URL = 'https://demattos.lynxems.com.br/logo_demattos.jpg';
@@ -266,16 +264,6 @@ _Te esperamos para um café especial e um atendimento diferenciado!_ ☕💈`
 };
 
 export const evolutionApi = {
-  getApiUrl() {
-    const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('evolution_api_url') : null;
-    return (stored || DEFAULT_API_URL).replace(/\/+$/, '');
-  },
-
-  getApiKey() {
-    const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('evolution_api_key') : null;
-    return stored || DEFAULT_API_KEY;
-  },
-
   getInstanceName() {
     const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('evolution_instance') : null;
     return stored || DEFAULT_INSTANCE;
@@ -302,23 +290,65 @@ export const evolutionApi = {
   },
 
   async request(endpoint, options = {}) {
-    const url = `${this.getApiUrl()}${endpoint}`;
-    const headers = {
-      'Content-Type': 'application/json',
-      'apikey': this.getApiKey(),
-      ...(options.headers || {})
-    };
+    const method = (options.method || 'GET').toUpperCase();
+    let parsedBody = null;
+    if (options.body) {
+      try {
+        parsedBody = typeof options.body === 'string' ? JSON.parse(options.body) : options.body;
+      } catch {
+        parsedBody = null;
+      }
+    }
 
-    const response = await fetch(url, {
-      ...options,
-      headers
+    const { data: reqId, error: queueErr } = await supabase.rpc('evo_queue_request', {
+      p_method: method,
+      p_path: endpoint,
+      p_body: parsedBody,
     });
 
-    const data = await response.json().catch(() => ({}));
+    if (queueErr || !reqId) {
+      return {
+        status: 403,
+        ok: false,
+        data: { error: queueErr?.message || 'Falha ao enfileirar requisição Evolution API' },
+      };
+    }
+
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 250));
+      const { data: pollRes, error: pollErr } = await supabase.rpc('evo_poll_response', {
+        p_request_id: reqId,
+      });
+
+      if (pollErr) {
+        return { status: 500, ok: false, data: { error: pollErr.message } };
+      }
+
+      if (pollRes?.done) {
+        const statusCode = Number(pollRes.status_code || 0);
+        let payload = {};
+        if (pollRes.content) {
+          try {
+            payload = JSON.parse(pollRes.content);
+          } catch {
+            payload = { raw: pollRes.content };
+          }
+        } else if (pollRes.error_msg) {
+          payload = { error: pollRes.error_msg };
+        }
+        return {
+          status: statusCode || (pollRes.error_msg ? 502 : 200),
+          ok: !pollRes.error_msg && statusCode >= 200 && statusCode < 300,
+          data: payload,
+        };
+      }
+    }
+
     return {
-      status: response.status,
-      ok: response.ok,
-      data
+      status: 504,
+      ok: false,
+      data: { error: 'Tempo esgotado aguardando resposta da Evolution API' },
     };
   },
 
@@ -1040,7 +1070,7 @@ export const evolutionApi = {
   async updateSingleSetting(chave, valor, descricao = '') {
     try {
       const valStr = typeof valor === 'boolean' ? String(valor) : String(valor ?? '');
-      const { error } = await supabaseAdmin
+      const { error } = await supabase
         .from('configuracao')
         .upsert(
           { chave, valor: valStr, descricao: descricao || chave },
@@ -1098,7 +1128,7 @@ export const evolutionApi = {
       ];
 
       for (const item of items) {
-        await supabaseAdmin
+        await supabase
           .from('configuracao')
           .upsert(item, { onConflict: 'chave' });
       }
@@ -1112,7 +1142,7 @@ export const evolutionApi = {
 
   async _logSentNotification(telefoneCliente, mensagem, dadosExtraidos) {
     try {
-      await supabaseAdmin.from('conversa_whatsapp').insert({
+      await supabase.from('conversa_whatsapp').insert({
         telefone_cliente: telefoneCliente,
         role: 'assistant',
         mensagem,

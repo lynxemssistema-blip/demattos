@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import SafeDateInput from '@/components/form/SafeDateInput';
 import SearchableSelect from '@/components/ui/searchable-select';
 import { isValidSafariDate } from '@/lib/SafariCompat';
-import { getBrazilDateString } from '@/lib/brazilTime';
+import { getBrazilDateString, isBrazilMonday } from '@/lib/brazilTime';
 
 export default function AgendamentoForm({ onSuccess, clientePreenchido, isAdmin, preSelectedData }) {
   const [clientes, setClientes] = useState([]);
@@ -24,11 +24,7 @@ export default function AgendamentoForm({ onSuccess, clientePreenchido, isAdmin,
   const { data: profissionaisData, isLoading: loadingProfissionais } = useQuery({
     queryKey: ['agendamento-profissionais-ativos'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('profissional')
-        .select('id, nome, foto_url, especialidades, ativo')
-        .eq('ativo', true)
-        .order('nome');
+      const { data, error } = await supabase.rpc('get_profissionais_publicos');
       if (error) throw error;
       return data || [];
     },
@@ -216,6 +212,11 @@ export default function AgendamentoForm({ onSuccess, clientePreenchido, isAdmin,
       return;
     }
 
+    if (!isAdmin && isBrazilMonday(formData.data)) {
+      setHorariosDisponiveis([]);
+      return;
+    }
+
     setCarregandoHorarios(true);
     try {
       const response = await base44.functions.invoke('getHorariosDisponiveis', {
@@ -274,6 +275,11 @@ export default function AgendamentoForm({ onSuccess, clientePreenchido, isAdmin,
         toast.error(validacao.mensagem);
         return;
       }
+    }
+
+    if (!isAdmin && isBrazilMonday(formData.data)) {
+      toast.error('Não realizamos agendamentos às segundas-feiras. Por favor, escolha outro dia.');
+      return;
     }
 
     // Validação de email e senha do Canal APENAS para visitantes públicos novos (nunca bloquear o Admin)
@@ -561,10 +567,21 @@ export default function AgendamentoForm({ onSuccess, clientePreenchido, isAdmin,
             <label className="text-sm font-medium text-white mb-2 block">Data *</label>
             <SafeDateInput
               value={formData.data}
-              onChange={(e) => setFormData(prev => ({ ...prev, data: e.target.value, horario: '' }))}
+              onChange={(e) => {
+                const novaData = e.target.value;
+                if (!isAdmin && isBrazilMonday(novaData)) {
+                  toast.warning('Não atendemos às segundas-feiras. Escolha uma data de terça a sábado.');
+                }
+                setFormData(prev => ({ ...prev, data: novaData, horario: '' }));
+              }}
               min={getBrazilDateString()}
               className="bg-[#0a0a0a] border-[#2a2a2a] text-white"
             />
+            {!isAdmin && isBrazilMonday(formData.data) && (
+              <p className="text-xs text-amber-400 mt-1.5">
+                Não realizamos agendamentos às segundas-feiras. Escolha uma data de terça a sábado.
+              </p>
+            )}
           </div>
 
           {formData.profissional_id && formData.data && (

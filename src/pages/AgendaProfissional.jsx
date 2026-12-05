@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { base44 } from '@/api/base44Client';
+import { supabase } from '@/lib/supabaseClient';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -30,13 +31,32 @@ export default function AgendaProfissional() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
 
   useEffect(() => {
-    const profissionalStorage = localStorage.getItem('agenda_profissional');
-    if (profissionalStorage) {
-      const profissionalData = JSON.parse(profissionalStorage);
-      setProfissional(profissionalData);
-      setLoggedIn(true);
-      loadAgendamentos(profissionalData.id);
-    }
+    const restoreSession = async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.user?.email) {
+          localStorage.removeItem('agenda_profissional');
+          return;
+        }
+        const { data: prof } = await supabase
+          .from('profissional')
+          .select('id, nome, email, telefone, foto_url, historico_profissional, servicos_ids, tem_acesso_admin, ativo')
+          .ilike('email', session.user.email)
+          .eq('ativo', true)
+          .maybeSingle();
+
+        if (prof) {
+          setProfissional(prof);
+          setLoggedIn(true);
+          loadAgendamentos(prof.id);
+        } else {
+          localStorage.removeItem('agenda_profissional');
+        }
+      } catch {
+        localStorage.removeItem('agenda_profissional');
+      }
+    };
+    restoreSession();
   }, []);
 
   const loadAgendamentos = async (profissionalId) => {
@@ -72,7 +92,11 @@ export default function AgendaProfissional() {
 
       const profissionalEncontrado = response.data.profissional;
 
-      localStorage.setItem('agenda_profissional', JSON.stringify(profissionalEncontrado));
+      localStorage.setItem('agenda_profissional', JSON.stringify({
+        id: profissionalEncontrado.id,
+        nome: profissionalEncontrado.nome,
+        email: profissionalEncontrado.email,
+      }));
       setProfissional(profissionalEncontrado);
       setLoggedIn(true);
       loadAgendamentos(profissionalEncontrado.id);
@@ -83,7 +107,8 @@ export default function AgendaProfissional() {
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await supabase.auth.signOut().catch(() => {});
     localStorage.removeItem('agenda_profissional');
     setLoggedIn(false);
     setProfissional(null);

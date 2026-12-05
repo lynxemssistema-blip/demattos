@@ -22,21 +22,14 @@ export default function AdminRoute({ children }) {
 
         setUserName(user.full_name || user.email);
 
-        // Verificar se é admin via role OU via flag isAdmin OU via email OU via Profissional.tem_acesso_admin
-        const userEmail = (user.email || '').toLowerCase().trim();
-        const isPrivilegedEmail = ['luandemattos102030@gmail.com', 'edsonmanoel2012@gmail.com'].includes(userEmail);
-
-        if (user.isAdmin || user.role === 'admin' || user.role === 'superadmin' || isPrivilegedEmail) {
+        // Autorização verificada via flag derivada de profiles/is_admin() RPC no Postgres
+        if (user.isAdmin || user.role === 'admin' || user.role === 'superadmin') {
           setIsAdmin(true);
         } else {
-          // Verificar se é profissional com acesso admin
           try {
-            const profissionais = await base44.asServiceRole.entities.Profissional.filter({ 
-              email: user.email,
-              tem_acesso_admin: true
-            });
-            setIsAdmin(profissionais.length > 0);
-          } catch (e) {
+            const { data: rpcIsAdmin, error: rpcErr } = await base44.supabase.rpc('is_admin');
+            setIsAdmin(!rpcErr && !!rpcIsAdmin);
+          } catch {
             setIsAdmin(false);
           }
         }

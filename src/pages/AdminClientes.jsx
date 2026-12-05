@@ -35,7 +35,6 @@ function AdminClientesContent() {
     facebook: '',
     data_nascimento: '',
     observacoes: '',
-    senha_canal: '',
   });
 
   const queryClient = useQueryClient();
@@ -153,7 +152,6 @@ function AdminClientesContent() {
       facebook: '',
       data_nascimento: '',
       observacoes: '',
-      senha_canal: '',
     });
     setEditingCliente(null);
   };
@@ -177,7 +175,6 @@ function AdminClientesContent() {
       facebook: cliente.facebook || '',
       data_nascimento: cliente.data_nascimento || '',
       observacoes: cliente.observacoes || '',
-      senha_canal: cliente.senha_canal || '',
     });
     setDialogOpen(true);
   };
@@ -321,16 +318,6 @@ function AdminClientesContent() {
                       onChange={(e) => setFormData({ ...formData, observacoes: e.target.value })}
                       rows={3}
                       className="bg-[#0a0a0a] border-[#2a2a2a] resize-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-sm font-medium mb-2 block">Senha de Acesso (Canal DeMattos)</label>
-                    <Input
-                      type="text"
-                      value={formData.senha_canal}
-                      onChange={(e) => setFormData({ ...formData, senha_canal: e.target.value })}
-                      placeholder="Senha para acesso ao Canal"
-                      className="bg-[#0a0a0a] border-[#2a2a2a]"
                     />
                   </div>
                   <div className="flex justify-end gap-3 pt-4">

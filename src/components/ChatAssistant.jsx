@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import DeMattosIA from './canal/DeMattosIA';
+import { getBrazilWeekday } from '@/lib/brazilTime';
 
 export default function ChatAssistant() {
   const [open, setOpen] = useState(false);
@@ -506,7 +507,8 @@ ${cliente ? `1. CLIENTE LOGADO: ${cliente.nome} (${cliente.telefone})
 4. ANTES de gerar [AGENDAR_CLIENTE], confirme repetindo os dados ao cliente
 5. Formato da ação: [AGENDAR_CLIENTE|profissional_nome|servico_nome|YYYY-MM-DD|HH:MM|observacoes]
    - NÃO use IDs, use NOMES exatamente como estão na lista acima
-   - Se não tiver observações, deixe em branco` : `1. CLIENTE NÃO LOGADO
+   - Se não tiver observações, deixe em branco
+6. REGRA DE FUNCIONAMENTO: NÃO realizamos agendamentos às segundas-feiras (atendimento de terça a sábado). Se o cliente pedir segunda-feira, informe educadamente e sugira outro dia.` : `1. CLIENTE NÃO LOGADO
 2. Informe que precisa fazer login no Canal DeMattos para agendar pelo assistente
 3. Ou pode agendar pela seção "Agende Seu Horário" na página principal`}
 
@@ -557,12 +559,15 @@ Responda de forma natural e útil:`;
               throw new Error(`Horário inválido: "${horario}". Use formato HH:MM`);
             }
 
-            // Testar se a data é válida no fuso do Brasil
-            const [anoC, mesC, diaC] = data.split('-').map(Number);
-            const dataCheck = new Date(anoC, mesC - 1, diaC);
-            if (isNaN(dataCheck.getTime()) || dataCheck.getMonth() !== mesC - 1) {
+            // Testar se a data é válida no fuso do Brasil (America/Sao_Paulo) e não é segunda-feira
+            const diaSemanaChat = getBrazilWeekday(data);
+            if (diaSemanaChat === null) {
               throw new Error('Data ou horário inválidos');
             }
+            if (diaSemanaChat === 1) {
+              throw new Error('Não realizamos agendamentos às segundas-feiras. Por favor, escolha outro dia (terça a sábado).');
+            }
+            const [anoC, mesC, diaC] = data.split('-').map(Number);
             const dataExibicaoBr = `${String(diaC).padStart(2, '0')}/${String(mesC).padStart(2, '0')}/${anoC}`;
 
             // Encontrar profissional (Luan como padrão)

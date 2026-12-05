@@ -7,7 +7,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Repeat, AlertCircle, CheckCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { getBrazilNowParts } from '@/lib/brazilTime';
 
 export default function AgendamentoRecorrente({ cliente }) {
   const [profissionais, setProfissionais] = useState([]);
@@ -48,33 +47,6 @@ export default function AgendamentoRecorrente({ cliente }) {
     }
   };
 
-  const calcularDatasRecorrentes = () => {
-    const datas = [];
-    const { year, month, day } = getBrazilNowParts();
-    const diaSelecionado = parseInt(formData.dia_semana);
-    
-    let dataAtual = new Date(year, month - 1, day);
-    
-    // Avançar para o próximo dia da semana selecionado
-    while (dataAtual.getDay() !== diaSelecionado) {
-      dataAtual.setDate(dataAtual.getDate() + 1);
-    }
-
-    for (let i = 0; i < parseInt(formData.quantidade); i++) {
-      datas.push(new Date(dataAtual));
-      
-      if (formData.frequencia === 'semanal') {
-        dataAtual.setDate(dataAtual.getDate() + 7);
-      } else if (formData.frequencia === 'quinzenal') {
-        dataAtual.setDate(dataAtual.getDate() + 14);
-      } else if (formData.frequencia === 'mensal') {
-        dataAtual.setMonth(dataAtual.getMonth() + 1);
-      }
-    }
-
-    return datas;
-  };
-
   // Validação de disponibilidade será feita no backend
 
   const handleSubmit = async (e) => {
@@ -82,6 +54,11 @@ export default function AgendamentoRecorrente({ cliente }) {
 
     if (!formData.profissional_id || !formData.servico_id || !formData.dia_semana || !formData.horario) {
       toast.error('Preencha todos os campos obrigatórios');
+      return;
+    }
+
+    if (String(formData.dia_semana) === '1') {
+      toast.error('Não realizamos agendamentos às segundas-feiras.');
       return;
     }
 
@@ -132,7 +109,6 @@ export default function AgendamentoRecorrente({ cliente }) {
 
   const diasSemana = [
     { value: '0', label: 'Domingo' },
-    { value: '1', label: 'Segunda-feira' },
     { value: '2', label: 'Terça-feira' },
     { value: '3', label: 'Quarta-feira' },
     { value: '4', label: 'Quinta-feira' },

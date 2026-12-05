@@ -125,3 +125,70 @@ export function parseBrazilDateTimeMs(dateStr, timeStr = '00:00') {
   return Date.UTC(y, m - 1, d, hh + 3, mm, 0, 0);
 }
 
+const brazilWeekdayFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: BRAZIL_TZ,
+  weekday: 'short',
+});
+
+const WEEKDAY_MAP = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/**
+ * Formata um objeto Date ancorado em UTC (ex: Date.UTC(..., 12, 0, 0)) para 'YYYY-MM-DD'
+ * sem depender do fuso horário local da máquina/navegador.
+ */
+export function formatUtcDateYYYYMMDD(d) {
+  if (!d || !(d instanceof Date) || isNaN(d.getTime())) return '';
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * Retorna o dia da semana (0=Dom, 1=Seg, ..., 6=Sab) no calendário do Brasil (America/Sao_Paulo)
+ * para uma string 'YYYY-MM-DD' (ou ISO). Totalmente imune ao fuso local do navegador/servidor.
+ * Retorna null caso a data seja inválida.
+ */
+export function getBrazilWeekday(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const clean = dateStr.trim().split('T')[0];
+  const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  if (!y || m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+  // 12:00 UTC equivale a 09:00 BRT no mesmo dia civil no Brasil
+  const utcNoon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  if (
+    isNaN(utcNoon.getTime()) ||
+    utcNoon.getUTCFullYear() !== y ||
+    utcNoon.getUTCMonth() !== m - 1 ||
+    utcNoon.getUTCDate() !== d
+  ) {
+    return null;
+  }
+
+  const label = brazilWeekdayFormatter.format(utcNoon);
+  return Object.prototype.hasOwnProperty.call(WEEKDAY_MAP, label)
+    ? WEEKDAY_MAP[label]
+    : utcNoon.getUTCDay();
+}
+
+/**
+ * Retorna true se a data ('YYYY-MM-DD') corresponder a uma segunda-feira no fuso do Brasil.
+ */
+export function isBrazilMonday(dateStr) {
+  return getBrazilWeekday(dateStr) === 1;
+}
+

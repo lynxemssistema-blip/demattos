@@ -2,7 +2,8 @@ import React from 'react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ResponsiveProfissionalPicker } from '../ResponsiveProfissionalPicker';
-import { getBrazilDateString } from '@/lib/brazilTime';
+import { toast } from 'sonner';
+import { getBrazilDateString, isBrazilMonday } from '@/lib/brazilTime';
 
 
 export function AgendamentoFormFields({
@@ -18,6 +19,8 @@ export function AgendamentoFormFields({
   userInteractedRef,
   onRefreshHorarios,
 }) {
+  const isSegundaFeira = isBrazilMonday(formData.data);
+
   return (
     <>
       {/* Nome + WhatsApp lado a lado no mobile */}
@@ -141,7 +144,11 @@ export function AgendamentoFormFields({
             type="date"
             value={formData.data || ''}
             onChange={(e) => {
-              setFormData(prev => ({ ...prev, data: e.target.value, horario: '' }));
+              const novaData = e.target.value;
+              if (isBrazilMonday(novaData)) {
+                toast.warning('Não realizamos agendamentos às segundas-feiras. Escolha uma data de terça a sábado.');
+              }
+              setFormData(prev => ({ ...prev, data: novaData, horario: '' }));
             }}
             min={getBrazilDateString()}
             required
@@ -159,12 +166,13 @@ export function AgendamentoFormFields({
               const value = e.target.value;
               if (value) setFormData(prev => ({ ...prev, horario: value }));
             }}
-            disabled={!formData.profissional_id || !formData.data || loadingHorarios}
+            disabled={!formData.profissional_id || !formData.data || loadingHorarios || isSegundaFeira}
             className="w-full h-12 sm:h-10 rounded-md border border-[#2a2a2a] bg-[#0a0a0a] text-white text-[16px] sm:text-sm px-3 focus:outline-none focus:border-[#D4AF37] disabled:opacity-50 disabled:cursor-not-allowed appearance-none touch-manipulation"
             style={{ WebkitAppearance: 'none', colorScheme: 'dark', WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
           >
             <option value="" disabled>
-              {loadingHorarios ? 'Carregando...' :
+              {isSegundaFeira ? 'Fechado às segundas' :
+               loadingHorarios ? 'Carregando...' :
                !formData.profissional_id ? 'Selecione prof.' :
                !formData.data ? 'Selecione data' :
                horariosDisponiveis.length === 0 ? 'Sem horários' :
@@ -176,6 +184,12 @@ export function AgendamentoFormFields({
           </select>
         </div>
       </div>
+
+      {isSegundaFeira && (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-300">
+          Não realizamos agendamentos às segundas-feiras. Por favor, escolha uma data de terça a sábado.
+        </div>
+      )}
 
       {/* Observação */}
       <div>

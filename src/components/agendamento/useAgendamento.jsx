@@ -3,6 +3,7 @@ import { base44 } from '@/api/base44Client';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/lib/AuthContext';
 import { toast } from 'sonner';
+import { isBrazilMonday } from '@/lib/brazilTime';
 
 export function useAgendamento() {
   const { cliente, user } = useAuth();
@@ -119,6 +120,12 @@ export function useAgendamento() {
   // Carregar horários via função pública (funciona sem autenticação)
   const carregarHorarios = useCallback(async (profissionalId, data) => {
     if (!profissionalId || !data || !mountedRef.current) return;
+
+    if (isBrazilMonday(data)) {
+      setHorariosDisponiveis([]);
+      setFormData(prev => (prev.horario ? { ...prev, horario: '' } : prev));
+      return;
+    }
 
     setLoadingHorarios(true);
     setHorariosDisponiveis([]);
@@ -240,6 +247,11 @@ export function useAgendamento() {
 
     if (erros.length > 0) {
       toast.error(`Faltam os seguintes campos: ${erros.join(', ')}`);
+      return;
+    }
+
+    if (isBrazilMonday(formData.data)) {
+      toast.error('Não realizamos agendamentos às segundas-feiras. Por favor, escolha outro dia (terça a sábado).');
       return;
     }
 

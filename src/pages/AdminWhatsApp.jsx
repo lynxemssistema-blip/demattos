@@ -54,7 +54,7 @@ import {
   RotateCcw,
   Search
 } from 'lucide-react';
-import { supabaseAdmin } from '@/lib/supabaseClient';
+import { supabase } from '@/lib/supabaseClient';
 import { toast } from 'sonner';
 import confetti from 'canvas-confetti';
 
@@ -190,7 +190,7 @@ function AdminWhatsAppContent() {
 
   const registrarEnvioNoBanco = async ({ telefone, mensagem, tipo, status = 'enviado', clienteNome = '', segmento = '', isTeste = false, detalhe = '' }) => {
     try {
-      const { data: inserted } = await supabaseAdmin
+      const { data: inserted } = await supabase
         .from('conversa_whatsapp')
         .insert({
           telefone_cliente: String(telefone || '').replace(/\D/g, ''),
@@ -232,11 +232,11 @@ function AdminWhatsAppContent() {
       const limite24hIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
       const [resCli, resAg, evoContacts, resMsgs24h, resMsgsRecentes] = await Promise.all([
-        supabaseAdmin.from('cliente').select('id, nome, telefone, cadastrado_via_whatsapp, created_date'),
-        supabaseAdmin.from('agendamento').select('cliente_nome, cliente_telefone, data').order('data', { ascending: false }),
+        supabase.from('cliente').select('id, nome, telefone, cadastrado_via_whatsapp, created_date'),
+        supabase.from('agendamento').select('cliente_nome, cliente_telefone, data').order('data', { ascending: false }),
         evolutionApi.getContacts(),
-        supabaseAdmin.from('conversa_whatsapp').select('telefone_cliente, dados_extraidos, created_date').gte('created_date', limite24hIso).order('created_date', { ascending: false }),
-        supabaseAdmin.from('conversa_whatsapp').select('id, telefone_cliente, mensagem, dados_extraidos, created_date').order('created_date', { ascending: false }).limit(120)
+        supabase.from('conversa_whatsapp').select('telefone_cliente, dados_extraidos, created_date').gte('created_date', limite24hIso).order('created_date', { ascending: false }),
+        supabase.from('conversa_whatsapp').select('id, telefone_cliente, mensagem, dados_extraidos, created_date').order('created_date', { ascending: false }).limit(120)
       ]);
 
       setHistoricoEnviosDb(resMsgsRecentes.data || []);
@@ -884,7 +884,7 @@ function AdminWhatsAppContent() {
     if (!isTest) {
       try {
         const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const { data: recentRows } = await supabaseAdmin
+        const { data: recentRows } = await supabase
           .from('conversa_whatsapp')
           .select('telefone_cliente, dados_extraidos')
           .gte('created_date', since24h);

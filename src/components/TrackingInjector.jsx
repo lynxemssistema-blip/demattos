@@ -8,13 +8,16 @@ export default function TrackingInjector() {
         const configs = await base44.entities.ConfiguracoesRastreamento.list();
         if (!configs || configs.length === 0) return;
 
-        const { facebook_pixel_id, google_tag_manager_id } = configs[0];
+        const rawFb = String(configs[0]?.facebook_pixel_id || '').trim();
+        const rawGtm = String(configs[0]?.google_tag_manager_id || '').trim();
+        const facebook_pixel_id = /^\d{5,20}$/.test(rawFb) ? rawFb : '';
+        const google_tag_manager_id = /^(GTM|G)-[A-Z0-9]{4,16}$/.test(rawGtm) ? rawGtm : '';
 
         // Facebook Pixel
         if (facebook_pixel_id && !document.getElementById('fb-pixel-script')) {
           const script = document.createElement('script');
           script.id = 'fb-pixel-script';
-          script.innerHTML = `
+          script.textContent = `
             !function(f,b,e,v,n,t,s)
             {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
             n.callMethod.apply(n,arguments):n.queue.push(arguments)};
@@ -30,7 +33,12 @@ export default function TrackingInjector() {
 
           const noscript = document.createElement('noscript');
           noscript.id = 'fb-pixel-noscript';
-          noscript.innerHTML = `<img height="1" width="1" style="display:none" src="https://www.facebook.com/tr?id=${facebook_pixel_id}&ev=PageView&noscript=1"/>`;
+          const img = document.createElement('img');
+          img.height = 1;
+          img.width = 1;
+          img.style.display = 'none';
+          img.src = `https://www.facebook.com/tr?id=${encodeURIComponent(facebook_pixel_id)}&ev=PageView&noscript=1`;
+          noscript.appendChild(img);
           document.head.appendChild(noscript);
         }
 
@@ -38,7 +46,7 @@ export default function TrackingInjector() {
         if (google_tag_manager_id && !document.getElementById('gtm-script')) {
           const gtmScript = document.createElement('script');
           gtmScript.id = 'gtm-script';
-          gtmScript.innerHTML = `
+          gtmScript.textContent = `
             (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
             new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
             j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
@@ -49,7 +57,13 @@ export default function TrackingInjector() {
 
           const gtmNoscript = document.createElement('noscript');
           gtmNoscript.id = 'gtm-noscript';
-          gtmNoscript.innerHTML = `<iframe src="https://www.googletagmanager.com/ns.html?id=${google_tag_manager_id}" height="0" width="0" style="display:none;visibility:hidden"></iframe>`;
+          const iframe = document.createElement('iframe');
+          iframe.src = `https://www.googletagmanager.com/ns.html?id=${encodeURIComponent(google_tag_manager_id)}`;
+          iframe.height = '0';
+          iframe.width = '0';
+          iframe.style.display = 'none';
+          iframe.style.visibility = 'hidden';
+          gtmNoscript.appendChild(iframe);
           document.body.prepend(gtmNoscript);
         }
       } catch (e) {

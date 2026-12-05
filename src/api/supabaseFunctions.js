@@ -1,43 +1,10 @@
-import { supabase, supabaseAdmin } from '@/lib/supabaseClient';
-import { evolutionApi, normalizeAndValidatePhone } from '@/api/evolutionClient';
+import { supabase } from '@/lib/supabaseClient';
+import { evolutionApi } from '@/api/evolutionClient';
 import {
-  getBrazilDateString,
   getBrazilYearMonth,
-  getBrazilMinutesNow,
   getBrazilDateOffset,
-  getBrazilNowParts,
-  formatLocalDateYYYYMMDD,
+  getBrazilWeekday,
 } from '@/lib/brazilTime';
-
-function generateTemporaryPassword() {
-  const digits = [];
-  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
-    const arr = new Uint32Array(6);
-    globalThis.crypto.getRandomValues(arr);
-    for (let i = 0; i < 6; i++) digits.push(arr[i] % 10);
-  } else {
-    for (let i = 0; i < 6; i++) digits.push(Math.floor(Math.random() * 10));
-  }
-  return `DM${digits.join('')}`;
-}
-
-function maskPhoneForDisplay(digits) {
-  const clean = String(digits || '').replace(/\D/g, '');
-  if (clean.length < 4) return '••••';
-  return `••••-${clean.slice(-4)}`;
-}
-
-async function findAllAuthUsers() {
-  const allUsers = [];
-  for (let page = 1; page <= 20; page++) {
-    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
-    if (error) break;
-    const batch = data?.users || [];
-    allUsers.push(...batch);
-    if (batch.length < 200) break;
-  }
-  return allUsers;
-}
 
 export async function invokeSupabaseFunction(functionName, params = {}) {
   try {
@@ -48,180 +15,43 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           return { data: { success: false, error: 'Informe seu e-mail ou WhatsApp cadastrado.' } };
         }
 
-        const authUsers = await findAllAuthUsers();
-        let authUser = null;
-        let clienteRow = null;
-        let profRow = null;
-        let resolvedEmail = '';
-        let displayName = 'Cliente';
-        let candidatePhones = [];
-
-        if (identificador.includes('@')) {
-          const cleanEmail = identificador.toLowerCase();
-          authUser = authUsers.find(u => (u.email || '').toLowerCase().trim() === cleanEmail) || null;
-          const [cliRes, profRes] = await Promise.all([
-            supabaseAdmin.from('cliente').select('id, nome, email, telefone').ilike('email', cleanEmail).limit(1).maybeSingle(),
-            supabaseAdmin.from('profissional').select('id, nome, email, telefone').ilike('email', cleanEmail).limit(1).maybeSingle()
-          ]);
-          clienteRow = cliRes.data || null;
-          profRow = profRes.data || null;
-
-          if (!authUser && !clienteRow && !profRow) {
-            return { data: { success: false, error: 'Não encontramos nenhuma conta cadastrada com este e-mail.' } };
-          }
-
-          resolvedEmail = (authUser?.email || clienteRow?.email || profRow?.email || cleanEmail).toLowerCase().trim();
-          displayName = clienteRow?.nome || profRow?.nome || authUser?.user_metadata?.full_name || 'Cliente';
-          candidatePhones = [clienteRow?.telefone, profRow?.telefone, authUser?.user_metadata?.phone, authUser?.phone].filter(Boolean);
-        } else {
-          const rawDigits = identificador.replace(/\D/g, '');
-          if (rawDigits.length < 10) {
-            return { data: { success: false, error: 'Informe um e-mail válido ou telefone com DDD (mínimo 10 dígitos).' } };
-          }
-
-          const last8 = rawDigits.slice(-8);
-          const [cliRes, profRes] = await Promise.all([
-            supabaseAdmin.from('cliente').select('id, nome, email, telefone').ilike('telefone', `%${last8}%`).limit(5),
-            supabaseAdmin.from('profissional').select('id, nome, email, telefone').ilike('telefone', `%${last8}%`).limit(5)
-          ]);
-
-          const cliRows = cliRes.data || [];
-          clienteRow = cliRows.find(c => c.email && !c.email.endsWith('@cliente.demattos')) || cliRows[0] || null;
-          profRow = (profRes.data || [])[0] || null;
-
-          authUser = authUsers.find(u =>
-            [u.phone, u.user_metadata?.phone].some(p => String(p || '').replace(/\D/g, '').endsWith(last8))
-          ) || null;
-
-          if (!authUser) {
-            const possibleEmails = [clienteRow?.email, profRow?.email]
-              .filter(Boolean)
-              .map(e => e.toLowerCase().trim());
-            if (possibleEmails.length > 0) {
-              authUser = authUsers.find(u => possibleEmails.includes((u.email || '').toLowerCase().trim())) || null;
-            }
-          }
-
-          resolvedEmail = (
-            authUser?.email ||
-            (clienteRow?.email && !clienteRow.email.endsWith('@cliente.demattos') ? clienteRow.email : '') ||
-            profRow?.email ||
-            ''
-          ).toLowerCase().trim();
-
-          if (!authUser && !resolvedEmail) {
-            return {
-              data: {
-                success: false,
-                error: 'Não encontramos uma conta com login vinculada a este WhatsApp. Crie uma conta na aba "Criar Conta".'
-              }
-            };
-          }
-
-          displayName = clienteRow?.nome || profRow?.nome || authUser?.user_metadata?.full_name || 'Cliente';
-          candidatePhones = [clienteRow?.telefone, profRow?.telefone, authUser?.user_metadata?.phone, authUser?.phone].filter(Boolean);
-        }
-
-        let validPhone = null;
-        for (const p of candidatePhones) {
-          const norm = normalizeAndValidatePhone(p);
-          if (norm.valid) {
-            validPhone = norm;
-            break;
-          }
-        }
-
-        if (!validPhone) {
-          return {
-            data: {
-              success: false,
-              error: 'Sua conta não possui um número de WhatsApp válido cadastrado. Fale com a barbearia pelo (31) 97365-1924 para atualizar seu cadastro.'
-            }
-          };
-        }
-
-        // Verificar conexão e WhatsApp ativo ANTES de alterar a senha do usuário
-        const instanceName = evolutionApi.getInstanceName();
-        const conn = await evolutionApi.ensureInstanceConnected(instanceName, { force: true });
-        if (!conn.connected) {
-          return {
-            data: {
-              success: false,
-              error: 'O envio automático pelo WhatsApp está temporariamente indisponível. Tente novamente em instantes ou fale com a barbearia pelo (31) 97365-1924.'
-            }
-          };
-        }
-
-        const waCheck = await evolutionApi.resolveValidWhatsAppNumber(validPhone.number, instanceName);
-        if (!waCheck.valid || !waCheck.number) {
-          return {
-            data: {
-              success: false,
-              error: 'O telefone cadastrado na sua conta não possui WhatsApp ativo. Fale com a barbearia pelo (31) 97365-1924.'
-            }
-          };
-        }
-
-        const tempPassword = generateTemporaryPassword();
-
-        if (authUser) {
-          const { error: updErr } = await supabaseAdmin.auth.admin.updateUserById(authUser.id, {
-            password: tempPassword,
-            email_confirm: true,
-            user_metadata: {
-              ...(authUser.user_metadata || {}),
-              must_change_password: true,
-              temp_password_issued_at: new Date().toISOString()
-            }
-          });
-          if (updErr) throw updErr;
-        } else {
-          const { error: createErr } = await supabaseAdmin.auth.admin.createUser({
-            email: resolvedEmail,
-            password: tempPassword,
-            email_confirm: true,
-            user_metadata: {
-              full_name: displayName,
-              phone: waCheck.number,
-              must_change_password: true,
-              temp_password_issued_at: new Date().toISOString()
-            }
-          });
-          if (createErr) throw createErr;
-        }
-
-        const primeiroNome = String(displayName || 'Cliente').trim().split(/\s+/)[0];
-        const msgTexto = `💈 *Barbearia DeMattos* — *Recuperação de Acesso*\n\nOlá, *${primeiroNome}*!\n\nSua senha temporária para entrar no aplicativo é:\n🔑 *${tempPassword}*\n\n📧 *E-mail de acesso:* ${resolvedEmail}\n\n📲 Acesse: https://demattos.lynxems.com.br/Login\nAssim que entrar com esta senha temporária, o aplicativo já solicitará que você digite sua nova senha pessoal.`;
-
-        const sendRes = await evolutionApi.sendTextMessage(
-          waCheck.number,
-          msgTexto,
-          instanceName,
-          { alreadyValidated: true, hasCountryCodeHint: true }
+        const { data: startRes, error: startErr } = await supabase.rpc(
+          'solicitar_senha_temporaria_iniciar',
+          { p_identificador: identificador }
         );
 
-        if (!sendRes?.success) {
+        if (startErr) {
+          return { data: { success: false, error: startErr.message } };
+        }
+        if (!startRes?.success || !startRes?.token) {
           return {
             data: {
               success: false,
-              error: 'Não foi possível enviar a senha temporária no WhatsApp agora. Tente novamente em instantes.'
-            }
+              error: startRes?.error || 'Não foi possível iniciar a recuperação de senha.',
+            },
           };
         }
 
-        const msgLog = msgTexto.replace(tempPassword, '********');
-        await evolutionApi._logSentNotification(waCheck.number, msgLog, {
-          tipo: 'recuperacao_senha',
-          modo_operacao: 'oficial',
-          cliente_original: displayName
-        });
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 400));
+          const { data: statusRes, error: statusErr } = await supabase.rpc(
+            'solicitar_senha_temporaria_status',
+            { p_token: startRes.token }
+          );
+          if (statusErr) {
+            return { data: { success: false, error: statusErr.message } };
+          }
+          if (statusRes?.done) {
+            return { data: statusRes };
+          }
+        }
 
         return {
           data: {
-            success: true,
-            email: resolvedEmail,
-            maskedPhone: maskPhoneForDisplay(waCheck.number)
-          }
+            success: false,
+            error: 'Tempo esgotado aguardando confirmação do WhatsApp. Tente novamente em instantes.',
+          },
         };
       }
 
@@ -237,26 +67,27 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           depoimentosRes,
           configuracoesRes,
           instagramRes,
-          atendimentosCountRes
+          statsRes
         ] = await Promise.all([
           supabase.from('imagem_hero').select('*').eq('ativo', true).order('ordem'),
           supabase.from('secao_sobre').select('*').limit(1),
           supabase.from('servico').select('*').eq('ativo', true).order('nome'),
-          supabase.from('profissional').select('*').eq('ativo', true).order('nome'),
+          supabase.rpc('get_profissionais_publicos'),
           supabase.from('produto').select('*').eq('ativo', true).order('nome'),
           supabase.from('combo').select('*').eq('ativo', true).order('nome'),
           supabase.from('imagem_galeria').select('*').order('ordem'),
           supabase.from('depoimento').select('*').eq('aprovado', true).order('created_date', { ascending: false }),
           supabase.from('configuracao').select('*'),
           supabase.from('instagram_video').select('*').eq('ativo', true).order('ordem', { ascending: false }),
-          supabase.from('agendamento').select('*', { count: 'exact', head: true }).eq('status', 'realizado')
+          supabase.rpc('get_home_stats_publico')
         ]);
 
         if (servicosRes.error) throw servicosRes.error;
         if (profissionaisRes.error) throw profissionaisRes.error;
 
         const sobre = sobreRes.data?.[0] || null;
-        const totalAtendimentos = (sobre?.atendimentos_base || 5000) + (atendimentosCountRes.count || 0);
+        const realizedCount = statsRes?.data?.agendamentos_realizados || 0;
+        const totalAtendimentos = (sobre?.atendimentos_base || 5000) + realizedCount;
 
         return {
           data: {
@@ -266,10 +97,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
             totalAtendimentos,
             atendimentosPorProfissional: {},
             servicos: servicosRes.data || [],
-            profissionais: (profissionaisRes.data || []).map(p => {
-              const { senha_acesso, ...publicProf } = p;
-              return publicProf;
-            }),
+            profissionais: profissionaisRes.data || [],
             produtos: produtosRes.data || [],
             combos: combosRes.data || [],
             galeria: galeriaRes.data || [],
@@ -507,8 +335,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
       }
 
       case 'getAdminAgendamentos': {
-        // 1. Obter todos os agendamentos ordenados por created_date para gerar número único sequencial permanente
-        const { data: todosAgs } = await supabaseAdmin
+        const { data: todosAgs } = await supabase
           .from('agendamento')
           .select('id, created_date')
           .order('created_date', { ascending: true });
@@ -518,16 +345,14 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           numeroMap.set(ag.id, 1001 + idx);
         });
 
-        // 2. Buscar agendamentos filtrados
-        let query = supabaseAdmin.from('agendamento').select('*').order('data', { ascending: false }).order('horario');
+        let query = supabase.from('agendamento').select('*').order('data', { ascending: false }).order('horario');
         if (params.dataInicio) {
           query = query.gte('data', params.dataInicio);
         }
         const { data: agendamentosRaw, error } = await query;
         if (error) throw error;
 
-        // 3. Buscar histórico de mensagens da tabela conversa_whatsapp
-        const { data: msgsDb } = await supabaseAdmin
+        const { data: msgsDb } = await supabase
           .from('conversa_whatsapp')
           .select('id, telefone_cliente, mensagem, dados_extraidos, created_date')
           .order('created_date', { ascending: false });
@@ -566,7 +391,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
         const targetId = params?.id || params?.agendamento_id || params?.agendamentoId;
         if (!targetId) return { data: { error: 'ID do agendamento não informado.' } };
 
-        const { data: ag, error: agErr } = await supabaseAdmin
+        const { data: ag, error: agErr } = await supabase
           .from('agendamento')
           .select('*')
           .eq('id', targetId)
@@ -634,357 +459,67 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
       }
 
       case 'getHorariosDisponiveis': {
-        const { profissional_id, data } = params;
+        const { profissional_id, data, isAdmin } = params;
         if (!profissional_id || !data) {
           return { data: { success: true, horarios: [] } };
         }
 
-        const [ano, mes, dia] = data.split('-').map(Number);
-        const dataObj = new Date(ano, mes - 1, dia);
-        const diaSemana = dataObj.getDay(); // 0=Dom, 1=Seg, ... 6=Sab
-
-        // Buscar dados do profissional
-        const { data: prof } = await supabase
-          .from('profissional')
-          .select('id, nome, ativo')
-          .eq('id', profissional_id)
-          .maybeSingle();
-
-        if (!prof || !prof.ativo) {
+        const diaSemana = getBrazilWeekday(data);
+        if (diaSemana === null || (!isAdmin && diaSemana === 1)) {
           return { data: { success: true, horarios: [] } };
         }
 
-        // Buscar configuração da agenda
-        const { data: configs } = await supabase
-          .from('config_agenda_profissional')
-          .select('*')
-          .eq('profissional_id', profissional_id);
-
-        const config = (configs && configs.length > 0) ? configs[0] : {
-          dias_semana: [1, 2, 3, 4, 5, 6],
-          horario_inicio: '09:00',
-          horario_fim: '19:00',
-          horario_almoco_inicio: '12:00',
-          horario_almoco_fim: '13:00',
-          intervalo_minutos: 30
-        };
-
-        const diasAtendimento = Array.isArray(config.dias_semana) ? config.dias_semana : [1, 2, 3, 4, 5, 6];
-        if (!diasAtendimento.includes(diaSemana)) {
-          return { data: { success: true, horarios: [] } };
-        }
-
-        // Buscar agendamentos existentes e registros manuais em paralelo
-        const [agendamentosRes, horariosDbRes] = await Promise.all([
-          supabase
-            .from('agendamento')
-            .select('horario, horario_fim, duracao_total, status')
-            .eq('profissional_id', profissional_id)
-            .eq('data', data)
-            .in('status', ['pendente', 'confirmado']),
-          supabase
-            .from('horario_disponivel')
-            .select('horario, disponivel')
-            .eq('profissional_id', profissional_id)
-            .eq('data', data)
-        ]);
-
-        const agendamentos = agendamentosRes.data || [];
-        const horariosDb = horariosDbRes.data || [];
-
-        const bloqueadosSet = new Set();
-        const explicitosDisponiveis = new Set();
-        horariosDb.forEach(h => {
-          if (h.disponivel === false) bloqueadosSet.add(h.horario);
-          if (h.disponivel === true) explicitosDisponiveis.add(h.horario);
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('get_horarios_disponiveis_publico', {
+          p_profissional_id: profissional_id,
+          p_data: data,
+          p_is_admin: !!isAdmin,
         });
-
-        let almocoIniMin = null;
-        let almocoFimMin = null;
-        if (config.horario_almoco_inicio && config.horario_almoco_fim) {
-          const [hAIni, mAIni] = config.horario_almoco_inicio.split(':').map(Number);
-          const [hAFim, mAFim] = config.horario_almoco_fim.split(':').map(Number);
-          almocoIniMin = hAIni * 60 + mAIni;
-          almocoFimMin = hAFim * 60 + mAFim;
-        }
-
-        const [hIni, mIni] = (config.horario_inicio || '09:00').split(':').map(Number);
-        const [hFim, mFim] = (config.horario_fim || '19:00').split(':').map(Number);
-        const inicioGradeMin = hIni * 60 + mIni;
-        const fimGradeMin = hFim * 60 + mFim;
-        const intervalo = Number(config.intervalo_minutos) || 30;
-
-        // Horário atual no fuso oficial do Brasil (America/Sao_Paulo) - 100% compatível com Safari/iOS
-        const hojeStr = getBrazilDateString();
-        const minutosAgora = getBrazilMinutesNow();
-        const ehHoje = (data === hojeStr);
-
-        const todosSlots = new Set();
-        for (let m = inicioGradeMin; m < fimGradeMin; m += intervalo) {
-          const hh = Math.floor(m / 60).toString().padStart(2, '0');
-          const mm = (m % 60).toString().padStart(2, '0');
-          todosSlots.add(`${hh}:${mm}`);
-        }
-        explicitosDisponiveis.forEach(slot => todosSlots.add(slot));
-
-        const slotsOrdenados = Array.from(todosSlots).sort();
-        const horariosValidos = [];
-
-        for (const slot of slotsOrdenados) {
-          const [sh, sm] = slot.split(':').map(Number);
-          const slotMin = sh * 60 + sm;
-
-          // Se for hoje e já passou (com 15 min de margem)
-          if (ehHoje && slotMin <= minutosAgora + 15) continue;
-
-          // Se estiver no almoço
-          if (almocoIniMin !== null && slotMin >= almocoIniMin && slotMin < almocoFimMin) continue;
-
-          // Se estiver bloqueado manualmente
-          if (bloqueadosSet.has(slot)) continue;
-
-          // Se conflita com agendamento ativo
-          const conflito = agendamentos.some(ag => {
-            const [agH, agM] = ag.horario.split(':').map(Number);
-            const agIni = agH * 60 + agM;
-            const agDuracao = ag.duracao_total || 30;
-            const agFim = ag.horario_fim
-              ? (Number(ag.horario_fim.split(':')[0]) * 60 + Number(ag.horario_fim.split(':')[1]))
-              : (agIni + agDuracao);
-            return slotMin >= agIni && slotMin < agFim;
-          });
-
-          if (!conflito) {
-            horariosValidos.push({
-              profissional_id,
-              profissional_nome: prof.nome,
-              data,
-              horario: slot,
-              disponivel: true
-            });
-          }
-        }
-
-        return { data: { success: true, horarios: horariosValidos } };
+        if (rpcErr) throw rpcErr;
+        return { data: rpcRes || { success: true, horarios: [] } };
       }
 
       case 'criarAgendamentoPublico': {
         const { formData } = params;
         if (!formData) return { data: { error: 'Dados do formulário não fornecidos.' } };
 
-        const {
-          name,
-          phone,
-          email,
-          profissional_id,
-          data,
-          horario,
-          servicos_ids,
-          message,
-          senhaCanal
-        } = formData;
-
+        const { name, phone, profissional_id, data, horario, servicos_ids } = formData;
         const telefoneNormalizado = (phone || '').replace(/\D/g, '');
-        const emailInformado = (email && typeof email === 'string' && email.trim()) ? email.trim() : '';
-        const emailFallback = emailInformado || `${telefoneNormalizado}@cliente.demattos`;
 
         if (!name || !phone || !profissional_id || !data || !horario) {
           return { data: { error: 'Por favor, preencha todos os campos obrigatórios.' } };
         }
-
         if (!servicos_ids || servicos_ids.length === 0) {
           return { data: { error: 'Por favor, selecione pelo menos um serviço.' } };
         }
-
         if (telefoneNormalizado.length < 10) {
           return { data: { error: 'O telefone deve ter pelo menos 10 dígitos.' } };
         }
 
-        // Buscar profissional
-        const { data: prof, error: profErr } = await supabase
-          .from('profissional')
-          .select('*')
-          .eq('id', profissional_id)
-          .maybeSingle();
-
-        if (profErr || !prof) {
-          return { data: { error: 'Profissional não encontrado.' } };
+        const diaSemanaAg = getBrazilWeekday(data);
+        if (diaSemanaAg === null) {
+          return { data: { error: 'Data de agendamento inválida.' } };
+        }
+        if (!formData.criadoPorAdmin && diaSemanaAg === 1) {
+          return { data: { error: 'Não realizamos agendamentos às segundas-feiras. Por favor, escolha outro dia (terça a sábado).' } };
         }
 
-        // Buscar serviços
-        const { data: servicosDb } = await supabase
-          .from('servico')
-          .select('*')
-          .in('id', servicos_ids);
-
-        const servicosSelecionados = servicosDb || [];
-        const duracaoTotal = servicosSelecionados.reduce((total, s) => total + (s.duracao || 30), 0) || 30;
-        const nomesServicos = servicosSelecionados.length > 0
-          ? servicosSelecionados.map(s => s.nome).join(', ')
-          : 'Serviço Barbearia';
-
-        const [hIni, mIni] = horario.split(':').map(Number);
-        const inicioMinutos = hIni * 60 + mIni;
-        const fimMinutos = inicioMinutos + duracaoTotal;
-        const horaFimStr = Math.floor(fimMinutos / 60).toString().padStart(2, '0');
-        const minFimStr = (fimMinutos % 60).toString().padStart(2, '0');
-        const horarioFim = `${horaFimStr}:${minFimStr}`;
-
-        // Verificar conflitos de horário com agendamentos existentes
-        const { data: agExistentes } = await supabase
-          .from('agendamento')
-          .select('horario, horario_fim, duracao_total')
-          .eq('profissional_id', profissional_id)
-          .eq('data', data)
-          .in('status', ['pendente', 'confirmado']);
-
-        // Bloqueia apenas se o próprio horário de início escolhido já estiver ocupado por outro atendimento;
-        // permite agendar mesmo que a duração do serviço ultrapasse o início de um atendimento posterior (ex: 15:30 com 45 min havendo agenda às 16:00).
-        const conflitoProfissional = (agExistentes || []).some(ag => {
-          const [agH, agM] = ag.horario.split(':').map(Number);
-          const agInicio = agH * 60 + agM;
-          const agFim = ag.horario_fim
-            ? (Number(ag.horario_fim.split(':')[0]) * 60 + Number(ag.horario_fim.split(':')[1]))
-            : (agInicio + (ag.duracao_total || 30));
-          return inicioMinutos >= agInicio && inicioMinutos < agFim;
+        const { senhaCanal: _discardSenha, ...safeFormData } = formData;
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('criar_agendamento_publico_rpc', {
+          p_form_data: safeFormData,
         });
-
-        if (conflitoProfissional) {
-          return { data: { error: `O profissional ${prof.nome} já possui agendamento neste horário. Por favor, escolha outro horário.` } };
+        if (rpcErr) throw rpcErr;
+        if (rpcRes?.error) {
+          return { data: { error: rpcRes.error } };
         }
 
-        // Verificar confirmação automática nas configurações
-        const { data: configConf } = await supabase
-          .from('configuracao')
-          .select('valor')
-          .eq('chave', 'confirmacao_automatica_agendamento')
-          .maybeSingle();
-
-        const confirmadoAuto = configConf ? (configConf.valor === 'true') : true;
-
-        // Upsert do cliente (sem sobrescrever email real existente e marcando cadastrado_via_whatsapp se veio pelo link/convite)
-        try {
-          const sufixoTel = telefoneNormalizado.slice(-8);
-          let veioPeloConviteWhats = !!formData.veioViaWhatsApp;
-
-          if (!veioPeloConviteWhats && sufixoTel.length >= 8) {
-            const { data: msgsInvite } = await supabaseAdmin
-              .from('conversa_whatsapp')
-              .select('id, dados_extraidos')
-              .ilike('telefone_cliente', `%${sufixoTel}%`)
-              .limit(10);
-            if ((msgsInvite || []).some(r => !r.dados_extraidos?.status || r.dados_extraidos.status === 'enviado')) {
-              veioPeloConviteWhats = true;
-            }
-          }
-
-          const orClauses = [`telefone.eq.${telefoneNormalizado}`, `telefone.ilike.%${sufixoTel}%`];
-          if (emailInformado) {
-            orClauses.push(`email.ilike.${emailInformado}`);
-          }
-
-          const { data: clienteExistente } = await supabase
-            .from('cliente')
-            .select('*')
-            .or(orClauses.join(','))
-            .limit(1)
-            .maybeSingle();
-
-          if (clienteExistente) {
-            const payloadUpdate = { nome: name };
-            if (emailInformado) {
-              payloadUpdate.email = emailInformado;
-            }
-            if (veioPeloConviteWhats && !clienteExistente.cadastrado_via_whatsapp) {
-              payloadUpdate.cadastrado_via_whatsapp = true;
-            }
-            await supabase.from('cliente').update(payloadUpdate).eq('id', clienteExistente.id);
-          } else {
-            await supabase.from('cliente').insert({
-              nome: name,
-              telefone: telefoneNormalizado,
-              email: emailFallback,
-              observacoes: message || '',
-              tem_canal: !!senhaCanal,
-              senha_canal: senhaCanal || null,
-              ai_credits: 0,
-              cadastrado_via_whatsapp: veioPeloConviteWhats
-            });
-          }
-        } catch (e) {
-          console.warn('[criarAgendamentoPublico] Aviso ao sincronizar cliente:', e);
-        }
-
-        // Inserir agendamento
-        const { data: novoAgendamento, error: agErr } = await supabase
-          .from('agendamento')
-          .insert({
-            cliente_nome: name,
-            cliente_telefone: telefoneNormalizado,
-            profissional_id,
-            profissional_nome: prof.nome,
-            servico: nomesServicos,
-            data,
-            horario,
-            horario_fim: horarioFim,
-            duracao_total: duracaoTotal,
-            observacoes: message || '',
-            status: confirmadoAuto ? 'confirmado' : 'pendente',
-            confirmado_automaticamente: confirmadoAuto
-          })
-          .select()
-          .single();
-
-        if (agErr) throw agErr;
-
-        // Marcar slot em horario_disponivel se existir
-        try {
-          const { data: slotDb } = await supabase
-            .from('horario_disponivel')
-            .select('id')
-            .eq('profissional_id', profissional_id)
-            .eq('data', data)
-            .eq('horario', horario)
-            .maybeSingle();
-
-          if (slotDb) {
-            await supabase.from('horario_disponivel').update({ disponivel: false }).eq('id', slotDb.id);
-          } else {
-            await supabase.from('horario_disponivel').insert({
-              profissional_id,
-              profissional_nome: prof.nome,
-              data,
-              horario,
-              disponivel: false
-            });
-          }
-        } catch (e) {
-          // Não bloqueia agendamento
-        }
-
-        // Disparo transacional imediato WhatsApp com await (~1s, sem delay de campanha, evita congelar em background no iPhone/Safari)
-        const tarefasWhatsApp = [];
-        if (confirmadoAuto) {
-          tarefasWhatsApp.push(
-            evolutionApi.sendAppointmentNotification('confirmacao', novoAgendamento).catch(err => {
-              console.warn('[WhatsApp] Aviso ao enviar notificação de agendamento ao cliente:', err);
-            })
-          );
-        }
-        tarefasWhatsApp.push(
-          evolutionApi.notifyBarberNewAppointment(novoAgendamento, prof.telefone).catch(err => {
-            console.warn('[WhatsApp] Aviso ao enviar notificação ao barbeiro:', err);
-          })
-        );
-        await Promise.allSettled(tarefasWhatsApp);
-
+        const agCreated = rpcRes?.agendamento || null;
         return {
           data: {
             success: true,
-            agendamento: novoAgendamento,
-            agendamento_id: novoAgendamento.id,
-            confirmado_automaticamente: confirmadoAuto
-          }
+            agendamento: agCreated,
+            agendamento_id: agCreated?.id,
+            confirmado_automaticamente: agCreated?.confirmado_automaticamente ?? true,
+          },
         };
       }
 
@@ -994,9 +529,10 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           return { data: { error: 'Nome do profissional é obrigatório.' } };
         }
 
+        const { senha_acesso: _ignSenha1, ...safeProfData } = profissionalData;
         const { data: prof, error: errProf } = await supabase
           .from('profissional')
-          .insert([profissionalData])
+          .insert([{ ...safeProfData, senha_acesso: null }])
           .select()
           .single();
 
@@ -1006,12 +542,12 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           try {
             await supabase.from('config_agenda_profissional').insert([{
               profissional_id: prof.id,
-              dias_semana: configAgenda.dias_semana || [1, 2, 3, 4, 5, 6],
+              dias_semana: configAgenda.dias_semana || [2, 3, 4, 5, 6],
               horario_inicio: configAgenda.horario_inicio || '09:00',
               horario_fim: configAgenda.horario_fim || '18:00',
               horario_almoco_inicio: configAgenda.horario_almoco_inicio || null,
               horario_almoco_fim: configAgenda.horario_almoco_fim || null,
-              intervalo_minutos: configAgenda.intervalo_minutos || 30
+              intervalo_minutos: configAgenda.intervalo_minutos || 60
             }]);
           } catch (e) {
             console.warn('[criarProfissional] config_agenda:', e);
@@ -1027,9 +563,10 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           return { data: { error: 'ID do profissional é obrigatório.' } };
         }
 
+        const { senha_acesso: _ignSenha2, ...safeProfData } = profissionalData || {};
         const { data: prof, error: errProf } = await supabase
           .from('profissional')
-          .update(profissionalData)
+          .update(safeProfData)
           .eq('id', profissional_id)
           .select()
           .single();
@@ -1039,12 +576,12 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
         if (configAgenda) {
           const configData = {
             profissional_id,
-            dias_semana: configAgenda.dias_semana || [1, 2, 3, 4, 5, 6],
+            dias_semana: configAgenda.dias_semana || [2, 3, 4, 5, 6],
             horario_inicio: configAgenda.horario_inicio || '09:00',
             horario_fim: configAgenda.horario_fim || '18:00',
             horario_almoco_inicio: configAgenda.horario_almoco_inicio || null,
             horario_almoco_fim: configAgenda.horario_almoco_fim || null,
-            intervalo_minutos: configAgenda.intervalo_minutos || 30
+            intervalo_minutos: configAgenda.intervalo_minutos || 60
           };
 
           try {
@@ -1062,136 +599,83 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
       }
 
       case 'criarAgendamentoChat': {
-        const { cliente_id, profissional_nome, servico_nome, data, horario, observacoes } = params;
-        if (!cliente_id || !profissional_nome || !servico_nome || !data || !horario) {
+        const { profissional_nome, servico_nome, data, horario, observacoes } = params;
+        if (!profissional_nome || !servico_nome || !data || !horario) {
           return { data: { error: 'Dados incompletos para agendamento via assistente.' } };
         }
 
-        const { data: cliente } = await supabase.from('cliente').select('*').eq('id', cliente_id).maybeSingle();
-        if (!cliente) return { data: { error: 'Cliente não encontrado.' } };
+        const diaSemanaChat = getBrazilWeekday(data);
+        if (diaSemanaChat === null) {
+          return { data: { error: 'Data de agendamento inválida.' } };
+        }
+        if (diaSemanaChat === 1) {
+          return { data: { error: 'Não realizamos agendamentos às segundas-feiras. Por favor, escolha outro dia (terça a sábado).' } };
+        }
 
-        const { data: profs } = await supabase.from('profissional').select('*').ilike('nome', profissional_nome.trim()).maybeSingle();
-        if (!profs) return { data: { error: `Profissional ${profissional_nome} não encontrado.` } };
-
-        const { data: servs } = await supabase.from('servico').select('*').ilike('nome', servico_nome.trim()).maybeSingle();
-        const duracao = servs?.duracao || 30;
-
-        const [h, m] = horario.split(':').map(Number);
-        const fimMin = h * 60 + m + duracao;
-        const horarioFim = `${Math.floor(fimMin / 60).toString().padStart(2, '0')}:${(fimMin % 60).toString().padStart(2, '0')}`;
-
-        const { data: ag, error: agErr } = await supabase.from('agendamento').insert({
-          cliente_nome: cliente.nome,
-          cliente_telefone: cliente.telefone,
-          profissional_id: profs.id,
-          profissional_nome: profs.nome,
-          servico: servs?.nome || servico_nome,
-          data,
-          horario,
-          horario_fim: horarioFim,
-          duracao_total: duracao,
-          observacoes: observacoes || 'Agendado via IA DeMattos',
-          status: 'confirmado',
-          confirmado_automaticamente: true
-        }).select().single();
-
-        if (agErr) throw agErr;
-
-        await Promise.allSettled([
-          evolutionApi.sendAppointmentNotification('confirmacao', ag),
-          evolutionApi.notifyBarberNewAppointment(ag, profs.telefone)
-        ]);
-
-        return { data: { success: true, agendamento: ag } };
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('criar_agendamento_chat_rpc', {
+          p_profissional_nome: profissional_nome,
+          p_servico_nome: servico_nome,
+          p_data: data,
+          p_horario: horario,
+          p_observacoes: observacoes || null,
+        });
+        if (rpcErr) throw rpcErr;
+        if (rpcRes?.error) return { data: { error: rpcRes.error } };
+        return { data: { success: true, agendamento: rpcRes.agendamento } };
       }
 
       case 'criarAgendamentoRecorrente': {
-        const { cliente_id, cliente_telefone, formData } = params;
-        if (!cliente_id || !cliente_telefone || !formData) {
+        const { formData } = params;
+        if (!formData) {
           return { data: { error: 'Dados incompletos para agendamento recorrente.' } };
         }
 
-        const { data: cliente } = await supabase.from('cliente').select('*').eq('id', cliente_id).maybeSingle();
-        const { data: prof } = await supabase.from('profissional').select('*').eq('id', formData.profissional_id).maybeSingle();
-        const { data: serv } = await supabase.from('servico').select('*').eq('id', formData.servico_id).maybeSingle();
-
-        if (!prof || !serv) {
-          return { data: { error: 'Profissional ou serviço não encontrado.' } };
-        }
-
-        const duracao = serv.duracao || 30;
-        const [h, m] = formData.horario.split(':').map(Number);
-        const fimMin = h * 60 + m + duracao;
-        const horarioFim = `${Math.floor(fimMin / 60).toString().padStart(2, '0')}:${(fimMin % 60).toString().padStart(2, '0')}`;
-
-        const datas = [];
-        const { year: anoBr, month: mesBr, day: diaBr } = getBrazilNowParts();
         const diaSelecionado = parseInt(formData.dia_semana, 10);
-        let dataAtual = new Date(anoBr, mesBr - 1, diaBr);
-
-        while (dataAtual.getDay() !== diaSelecionado) {
-          dataAtual.setDate(dataAtual.getDate() + 1);
+        if (Number.isNaN(diaSelecionado) || diaSelecionado < 0 || diaSelecionado > 6) {
+          return { data: { error: 'Dia da semana inválido.' } };
+        }
+        if (diaSelecionado === 1) {
+          return { data: { error: 'Não realizamos agendamentos às segundas-feiras. Por favor, escolha de terça a sábado.' } };
         }
 
-        const qtd = parseInt(formData.quantidade, 10) || 4;
-        for (let i = 0; i < qtd; i++) {
-          datas.push(new Date(dataAtual));
-          if (formData.frequencia === 'semanal') {
-            dataAtual.setDate(dataAtual.getDate() + 7);
-          } else if (formData.frequencia === 'quinzenal') {
-            dataAtual.setDate(dataAtual.getDate() + 14);
-          } else {
-            dataAtual.setMonth(dataAtual.getMonth() + 1);
-          }
-        }
-
-        const agendamentosParaInserir = datas.map(d => ({
-          cliente_nome: cliente?.nome || formData.cliente_nome || 'Cliente',
-          cliente_telefone,
-          profissional_id: prof.id,
-          profissional_nome: prof.nome,
-          servico: serv.nome,
-          data: formatLocalDateYYYYMMDD(d),
-          horario: formData.horario,
-          horario_fim: horarioFim,
-          duracao_total: duracao,
-          observacoes: formData.observacoes || 'Agendamento recorrente',
-          status: 'confirmado',
-          confirmado_automaticamente: true,
-          eh_recorrente: true
-        }));
-
-        const { data: criados, error: insErr } = await supabase
-          .from('agendamento')
-          .insert(agendamentosParaInserir)
-          .select();
-
-        if (insErr) throw insErr;
-
-        if (criados && criados.length > 0) {
-          await Promise.allSettled([
-            evolutionApi.sendAppointmentNotification('confirmacao', criados[0]),
-            evolutionApi.notifyBarberNewAppointment(criados[0], prof.telefone)
-          ]);
-        }
-
-        return { data: { success: true, quantidade: criados?.length || 0, agendamentos: criados } };
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('criar_agendamento_recorrente_rpc', {
+          p_form_data: formData,
+        });
+        if (rpcErr) throw rpcErr;
+        if (rpcRes?.error) return { data: { error: rpcRes.error } };
+        return {
+          data: {
+            success: true,
+            quantidade: rpcRes?.quantidade || 0,
+            agendamentos: rpcRes?.agendamentos || [],
+          },
+        };
       }
 
       case 'loginProfissional': {
         const { email, senha } = params;
-        const { data: prof, error } = await supabase
+        if (!email || !senha) {
+          return { data: { error: 'Informe e-mail e senha.' } };
+        }
+
+        const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password: senha,
+        });
+        if (authErr || !authData?.user) {
+          return { data: { error: 'E-mail ou senha incorretos.' } };
+        }
+
+        const { data: prof, error: profErr } = await supabase
           .from('profissional')
-          .select('*')
+          .select('id, nome, email, telefone, foto_url, historico_profissional, servicos_ids, tem_acesso_admin, ativo')
           .ilike('email', email.trim())
           .eq('ativo', true)
           .maybeSingle();
 
-        if (error || !prof) {
-          return { data: { error: 'Profissional não encontrado.' } };
-        }
-        if (prof.senha_acesso !== senha) {
-          return { data: { error: 'Senha incorreta.' } };
+        if (profErr || !prof) {
+          await supabase.auth.signOut().catch(() => {});
+          return { data: { error: 'Profissional não encontrado ou sem acesso ativo.' } };
         }
         return { data: { success: true, profissional: prof } };
       }
@@ -1217,7 +701,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           return { data: { error: 'ID do agendamento é obrigatório.' } };
         }
 
-        const { data: agAnterior } = await supabaseAdmin
+        const { data: agAnterior } = await supabase
           .from('agendamento')
           .select('*')
           .eq('id', agendamento_id)
@@ -1229,7 +713,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
 
         if (action === 'delete') {
           try {
-            await supabaseAdmin
+            await supabase
               .from('horario_disponivel')
               .update({ disponivel: true })
               .eq('profissional_id', agAnterior.profissional_id)
@@ -1237,7 +721,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
               .eq('horario', agAnterior.horario);
           } catch (e) {}
 
-          const { error: delErr } = await supabaseAdmin
+          const { error: delErr } = await supabase
             .from('agendamento')
             .delete()
             .eq('id', agendamento_id);
@@ -1248,7 +732,6 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
 
         const payload = action ? { ...(actionData || {}) } : { ...restUpdates };
 
-        // Se o horário mudou, recalcular horario_fim com base na duracao_total
         if (payload.horario && payload.horario !== agAnterior.horario) {
           const [nh, nm] = String(payload.horario).slice(0, 5).split(':').map(Number);
           const dur = agAnterior.duracao_total || 30;
@@ -1257,7 +740,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           payload.horario_fim = `${String(Math.floor(fimMin / 60)).padStart(2, '0')}:${String(fimMin % 60).padStart(2, '0')}`;
         }
 
-        const { data: updatedAg, error } = await supabaseAdmin
+        const { data: updatedAg, error } = await supabase
           .from('agendamento')
           .update(payload)
           .eq('id', agendamento_id)
@@ -1272,14 +755,14 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
 
         if (mudouDataOuHora) {
           try {
-            await supabaseAdmin
+            await supabase
               .from('horario_disponivel')
               .update({ disponivel: true })
               .eq('profissional_id', agAnterior.profissional_id)
               .eq('data', agAnterior.data)
               .eq('horario', agAnterior.horario);
 
-            await supabaseAdmin
+            await supabase
               .from('horario_disponivel')
               .update({ disponivel: false })
               .eq('profissional_id', updatedAg.profissional_id)
@@ -1299,7 +782,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
             ]);
           } else if (payload.status === 'cancelado' && agAnterior.status !== 'cancelado') {
             try {
-              await supabaseAdmin
+              await supabase
                 .from('horario_disponivel')
                 .update({ disponivel: true })
                 .eq('profissional_id', updatedAg.profissional_id)
@@ -1353,7 +836,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
       }
 
       case 'atualizarPerfilCliente': {
-        const { id, ...updates } = params;
+        const { id, ai_credits: _c1, senha_canal: _c2, tem_canal: _c3, ...updates } = params;
         const { data, error } = await supabase.from('cliente').update(updates).eq('id', id).select().single();
         if (error) throw error;
         return { data: { success: true, cliente: data } };
@@ -1394,17 +877,15 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           return { data: { error: 'ID do agendamento não informado.' } };
         }
 
-        // 1. Buscar agendamento antes de excluir para liberar horários na agenda
-        const { data: agExistente } = await supabaseAdmin
+        const { data: agExistente } = await supabase
           .from('agendamento')
           .select('*')
           .eq('id', targetId)
           .maybeSingle();
 
-        // 2. Liberar horário na tabela horario_disponivel
         if (agExistente && agExistente.profissional_id && agExistente.data && agExistente.horario) {
           try {
-            await supabaseAdmin
+            await supabase
               .from('horario_disponivel')
               .update({ disponivel: true })
               .eq('profissional_id', agExistente.profissional_id)
@@ -1415,8 +896,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           }
         }
 
-        // 3. Excluir permanentemente o agendamento (permitido em qualquer status: confirmado, pendente, etc.)
-        const { error } = await supabaseAdmin
+        const { error } = await supabase
           .from('agendamento')
           .delete()
           .eq('id', targetId);
@@ -1433,50 +913,12 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           return { data: { error: 'ID do agendamento não informado.' } };
         }
 
-        // 1. Buscar agendamento atual e liberar horário
-        const { data: agAtual } = await supabaseAdmin
-          .from('agendamento')
-          .select('*')
-          .eq('id', targetId)
-          .maybeSingle();
-
-        if (agAtual && agAtual.profissional_id && agAtual.data && agAtual.horario) {
-          try {
-            await supabaseAdmin
-              .from('horario_disponivel')
-              .update({ disponivel: true })
-              .eq('profissional_id', agAtual.profissional_id)
-              .eq('data', agAtual.data)
-              .eq('horario', agAtual.horario);
-          } catch (eHorario) {
-            console.warn('[cancelarAgendamento] Erro ao liberar horario:', eHorario);
-          }
-        }
-
-        // 2. Atualizar status para cancelado (funciona para confirmado, pendente, etc.)
-        const { data, error } = await supabaseAdmin
-          .from('agendamento')
-          .update({ status: 'cancelado' })
-          .eq('id', targetId)
-          .select()
-          .maybeSingle();
-
-        if (error) throw error;
-
-        // 3. Disparo de notificação de cancelamento WhatsApp para o cliente e barbeiro (com await)
-        if (data) {
-          let profTel = null;
-          if (data.profissional_id) {
-            const { data: prof } = await supabaseAdmin.from('profissional').select('telefone').eq('id', data.profissional_id).maybeSingle();
-            profTel = prof?.telefone || null;
-          }
-          await Promise.allSettled([
-            evolutionApi.sendAppointmentNotification('cancelamento', data),
-            evolutionApi.notifyBarberCancellation(data, profTel)
-          ]);
-        }
-
-        return { data: { success: true, agendamento: data } };
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('cancelar_meu_agendamento_rpc', {
+          p_agendamento_id: targetId,
+        });
+        if (rpcErr) throw rpcErr;
+        if (rpcRes?.error) return { data: { error: rpcRes.error } };
+        return { data: { success: true, agendamento: rpcRes.agendamento } };
       }
 
       case 'atualizarStatusAgendamento': {
@@ -1539,35 +981,22 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
 
       case 'verificarClientePorTelefone': {
         const { telefone } = params;
-        const rawTel = (telefone || '').replace(/\D/g, '');
-        let safeCliente = null;
-
-        if (rawTel.length >= 8) {
-          const { data } = await supabase
-            .from('cliente')
-            .select('*')
-            .or(`telefone.eq.${rawTel},telefone.ilike.%${rawTel.slice(-8)}%`)
-            .limit(1)
-            .maybeSingle();
-
-          if (data) {
-            const { senha_canal, ...publicCliente } = data;
-            safeCliente = publicCliente;
-          }
-        }
-
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('verificar_cliente_por_telefone_publico', {
+          p_telefone: telefone || '',
+        });
+        if (rpcErr) throw rpcErr;
         return {
           data: {
             success: true,
-            exists: !!safeCliente,
-            cliente: safeCliente
+            exists: !!rpcRes?.exists,
+            cliente: null,
           }
         };
       }
 
       case 'getAgendamentosPublicosCount': {
-        const { count, error } = await supabase.from('agendamento').select('*', { count: 'exact', head: true }).eq('status', 'realizado');
-        return { data: { count: count || 0 } };
+        const { data: statsRes } = await supabase.rpc('get_home_stats_publico');
+        return { data: { count: statsRes?.agendamentos_realizados || 0 } };
       }
 
       case 'getAgendaDiariaProfissional': {
@@ -1592,24 +1021,24 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           .eq('profissional_id', profissional_id);
 
         const config = (configs && configs.length > 0) ? configs[0] : {
-          dias_semana: [1, 2, 3, 4, 5, 6],
+          dias_semana: [2, 3, 4, 5, 6],
           horario_inicio: '09:00',
           horario_fim: '19:00',
           horario_almoco_inicio: '12:00',
-          horario_almoco_fim: '13:00',
-          intervalo_minutos: 30
+          horario_almoco_fim: '14:00',
+          intervalo_minutos: 60
         };
 
         const [startH, startM] = (config.horario_inicio || '09:00').split(':').map(Number);
         const [endH, endM] = (config.horario_fim || '19:00').split(':').map(Number);
         const [almocoStartH, almocoStartM] = (config.horario_almoco_inicio || '12:00').split(':').map(Number);
-        const [almocoEndH, almocoEndM] = (config.horario_almoco_fim || '13:00').split(':').map(Number);
+        const [almocoEndH, almocoEndM] = (config.horario_almoco_fim || '14:00').split(':').map(Number);
 
         const startTotalMin = startH * 60 + (startM || 0);
         const endTotalMin = endH * 60 + (endM || 0);
         const almocoStartTotal = almocoStartH * 60 + (almocoStartM || 0);
         const almocoEndTotal = almocoEndH * 60 + (almocoEndM || 0);
-        const interval = Number(config.intervalo_minutos) || 30;
+        const interval = Number(config.intervalo_minutos) || 60;
 
         const [agendamentosRes, horariosDbRes] = await Promise.all([
           supabase
@@ -1742,11 +1171,7 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
       }
 
       case 'getProfissionaisPublicos': {
-        const { data, error } = await supabase
-          .from('profissional')
-          .select('id, nome, foto_url, especialidades, ativo, bio')
-          .eq('ativo', true)
-          .order('nome');
+        const { data, error } = await supabase.rpc('get_profissionais_publicos');
         if (error) throw error;
         return { data: { success: true, profissionais: data || [] } };
       }
@@ -1758,10 +1183,10 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
 
         if (cliente_id) {
           const [clienteRes, conversasRes] = await Promise.all([
-            supabase.from('cliente').select('id, creditos_ia').eq('id', cliente_id).maybeSingle(),
+            supabase.from('cliente').select('id, ai_credits').eq('id', cliente_id).maybeSingle(),
             supabase.from('conversa_demattos').select('*').eq('cliente_id', cliente_id).order('created_date', { ascending: true })
           ]);
-          credits = clienteRes.data?.creditos_ia || 0;
+          credits = Number(clienteRes.data?.ai_credits || 0);
           conversas = conversasRes.data || [];
         }
 
@@ -1779,8 +1204,8 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
         let userCredits = 0;
 
         if (cliente_id) {
-          const { data: c } = await supabase.from('cliente').select('id, creditos_ia, nome').eq('id', cliente_id).maybeSingle();
-          userCredits = c?.creditos_ia || 0;
+          const { data: c } = await supabase.from('cliente').select('id, ai_credits, nome').eq('id', cliente_id).maybeSingle();
+          userCredits = Number(c?.ai_credits || 0);
           if (has_credits && userCredits <= 0) {
             return { data: { error: 'Créditos insuficientes' } };
           }
@@ -1793,14 +1218,12 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
           });
 
           if (userCredits > 0) {
-            userCredits -= 1;
-            await supabase.from('cliente').update({ creditos_ia: userCredits }).eq('id', cliente_id);
-            await supabase.from('transacao_credito').insert({
-              usuario_id: cliente_id,
-              tipo: 'consumo',
-              quantidade: 1,
-              observacao: 'Consulta Visagismo DeMattos IA'
+            const { data: consumeRes } = await supabase.rpc('consumir_credito_ia_rpc', {
+              p_observacao: 'Consulta Visagismo DeMattos IA',
             });
+            if (consumeRes?.success) {
+              userCredits = Number(consumeRes.novos_creditos ?? (userCredits - 1));
+            }
           }
         }
 
@@ -1866,28 +1289,17 @@ export async function invokeSupabaseFunction(functionName, params = {}) {
       }
 
       case 'consumirCreditoIA': {
-        const { cliente_id } = params;
-        if (!cliente_id) return { data: { success: false, error: 'cliente_id não informado' } };
-        const { data: cliente } = await supabase.from('cliente').select('id, creditos_ia').eq('id', cliente_id).maybeSingle();
-        const creditosAtuais = cliente?.creditos_ia || 0;
-        if (creditosAtuais <= 0) {
-          return { data: { success: false, error: 'Créditos insuficientes' } };
-        }
-        const novosCreditos = creditosAtuais - 1;
-        await supabase.from('cliente').update({ creditos_ia: novosCreditos }).eq('id', cliente_id);
-        await supabase.from('transacao_credito').insert({
-          usuario_id: cliente_id,
-          tipo: 'consumo',
-          quantidade: 1,
-          observacao: 'Consumo no Chat Assistente'
+        const { data: rpcRes, error: rpcErr } = await supabase.rpc('consumir_credito_ia_rpc', {
+          p_observacao: 'Consumo no Chat Assistente',
         });
-        return { data: { success: true, novos_creditos: novosCreditos } };
+        if (rpcErr) throw rpcErr;
+        return { data: rpcRes || { success: false, error: 'Erro ao consumir crédito' } };
       }
 
       case 'getContextoChatPublico': {
         const [servRes, profRes, prodRes] = await Promise.all([
-          supabase.from('servico').select('id, nome, preco, duracao_minutos').eq('ativo', true),
-          supabase.from('profissional').select('id, nome, especialidades').eq('ativo', true),
+          supabase.from('servico').select('id, nome, preco, duracao').eq('ativo', true),
+          supabase.rpc('get_profissionais_publicos'),
           supabase.from('produto').select('id, nome, preco').eq('ativo', true)
         ]);
         return {

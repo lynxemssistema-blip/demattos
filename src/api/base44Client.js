@@ -31,25 +31,14 @@ export const base44 = {
       const userEmail = (user.email || '').toLowerCase().trim();
       let role = profile?.role || user.user_metadata?.role || 'user';
 
-      // Se não for admin pelo profile, verificar se é profissional com acesso admin ou email privilegiado
       if (role !== 'admin' && role !== 'superadmin') {
-        const isAdminEmail = ['luandemattos102030@gmail.com', 'edsonmanoel2012@gmail.com'].includes(userEmail);
-        if (isAdminEmail) {
-          role = 'admin';
-        } else {
-          try {
-            const { data: prof } = await supabase
-              .from('profissional')
-              .select('tem_acesso_admin')
-              .ilike('email', userEmail)
-              .eq('tem_acesso_admin', true)
-              .maybeSingle();
-            if (prof?.tem_acesso_admin) {
-              role = 'admin';
-            }
-          } catch (e) {
-            // Ignora falhas de query
+        try {
+          const { data: rpcIsAdmin, error: rpcErr } = await supabase.rpc('is_admin');
+          if (!rpcErr && rpcIsAdmin) {
+            role = 'admin';
           }
+        } catch {
+          // Ignora falhas de RPC
         }
       }
 
@@ -80,11 +69,52 @@ export const base44 = {
   integrations: {
     Core: {
       async UploadFile({ file }) {
-        const fileExt = file.name ? file.name.split('.').pop() : 'bin';
-        const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-        const { data, error } = await supabase.storage
+        if (!file) throw new Error('Arquivo não fornecido.');
+        const ALLOWED_TYPES = new Set([
+          'image/jpeg',
+          'image/png',
+          'image/webp',
+          'image/gif',
+          'application/pdf',
+        ]);
+        const ALLOWED_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf']);
+        const MAX_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+
+        if (file.size > MAX_SIZE_BYTES) {
+          throw new Error('O arquivo excede o tamanho máximo permitido (5 MB).');
+        }
+        if (file.type && !ALLOWED_TYPES.has(file.type)) {
+          throw new Error('Tipo de arquivo não permitido. Envie apenas imagens (JPG, PNG, WEBP, GIF) ou PDF.');
+        }
+
+        const rawExt = file.name ? file.name.split('.').pop().toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+        const mimeToExt = {
+          'image/jpeg': 'jpg',
+          'image/png': 'png',
+          'image/webp': 'webp',
+          'image/gif': 'gif',
+          'application/pdf': 'pdf',
+        };
+        const safeExt = ALLOWED_EXTS.has(rawExt) ? rawExt : (mimeToExt[file.type] || null);
+        if (!safeExt) {
+          throw new Error('Extensão de arquivo não permitida.');
+        }
+
+        let isAdminUpload = false;
+        try {
+          const { data: adminOk } = await supabase.rpc('is_admin');
+          isAdminUpload = !!adminOk;
+        } catch {
+          isAdminUpload = false;
+        }
+
+        const rand = Math.random().toString(36).substring(2, 10);
+        const baseName = `${Date.now()}_${rand}.${safeExt}`;
+        const fileName = isAdminUpload ? baseName : `client-uploads/${baseName}`;
+
+        const { error } = await supabase.storage
           .from('public-media')
-          .upload(fileName, file, { cacheControl: '3600', upsert: true });
+          .upload(fileName, file, { cacheControl: '3600', upsert: false, contentType: file.type || undefined });
 
         if (error) {
           console.error('Erro no upload de arquivo:', error);

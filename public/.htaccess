@@ -9,6 +9,13 @@
 </IfModule>
 
 <IfModule mod_headers.c>
+  # Cabeçalhos de segurança HTTP
+  Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "camera=(), geolocation=(), payment=(), usb=()"
+
   # Nunca guardar cache de index.html para que o cliente sempre receba a versão mais recente
   <FilesMatch "^index\.html$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"

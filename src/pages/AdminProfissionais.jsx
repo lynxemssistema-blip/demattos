@@ -15,7 +15,7 @@ import { Link } from 'react-router-dom';
 import { createPageUrl } from '@/utils';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import { getBrazilNowParts, formatLocalDateYYYYMMDD } from '@/lib/brazilTime';
+import { getBrazilNowParts, getBrazilWeekday, formatUtcDateYYYYMMDD } from '@/lib/brazilTime';
 
 function AdminProfissionaisContent() {
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -38,12 +38,12 @@ function AdminProfissionaisContent() {
   });
   
   const [configAgenda, setConfigAgenda] = useState({
-    dias_semana: [1, 2, 3, 4, 5, 6],
+    dias_semana: [2, 3, 4, 5, 6],
     horario_inicio: '09:00',
     horario_fim: '18:00',
     horario_almoco_inicio: '',
     horario_almoco_fim: '',
-    intervalo_minutos: 30,
+    intervalo_minutos: 60,
   });
   const [configAgendaId, setConfigAgendaId] = useState(null);
 
@@ -120,12 +120,12 @@ function AdminProfissionaisContent() {
       ativo: true,
     });
     setConfigAgenda({
-      dias_semana: [1, 2, 3, 4, 5, 6],
+      dias_semana: [2, 3, 4, 5, 6],
       horario_inicio: '09:00',
       horario_fim: '18:00',
       horario_almoco_inicio: '',
       horario_almoco_fim: '',
-      intervalo_minutos: 30,
+      intervalo_minutos: 60,
     });
     setConfigAgendaId(null);
     setEditingProfissional(null);
@@ -133,7 +133,7 @@ function AdminProfissionaisContent() {
 
   const gerarHorariosDisponiveis = async (profissionalId, profissionalNome) => {
     const { year: anoBr, month: mesBr, day: diaBr } = getBrazilNowParts();
-    const ultimoDiaMes = new Date(anoBr, mesBr, 0);
+    const ultimoDiaMes = new Date(Date.UTC(anoBr, mesBr, 0, 12, 0, 0)).getUTCDate();
     
     const horarios = [];
     
@@ -147,11 +147,11 @@ function AdminProfissionaisContent() {
       almocoFim = horaAlmocoFim * 60 + minAlmocoFim;
     }
     
-    for (let dia = diaBr; dia <= ultimoDiaMes.getDate(); dia++) {
-      const data = new Date(anoBr, mesBr - 1, dia);
-      const diaSemana = data.getDay();
+    for (let dia = diaBr; dia <= ultimoDiaMes; dia++) {
+      const dataStr = formatUtcDateYYYYMMDD(new Date(Date.UTC(anoBr, mesBr - 1, dia, 12, 0, 0)));
+      const diaSemana = getBrazilWeekday(dataStr);
       
-      if (configAgenda.dias_semana.includes(diaSemana)) {
+      if (diaSemana !== null && configAgenda.dias_semana.includes(diaSemana)) {
         const [horaInicio, minInicio] = configAgenda.horario_inicio.split(':').map(Number);
         const [horaFim, minFim] = configAgenda.horario_fim.split(':').map(Number);
         
@@ -169,7 +169,7 @@ function AdminProfissionaisContent() {
             horarios.push({
               profissional_id: profissionalId,
               profissional_nome: profissionalNome,
-              data: formatLocalDateYYYYMMDD(data),
+              data: dataStr,
               horario: `${horas}:${minutos}`,
               disponivel: true
             });
@@ -235,12 +235,12 @@ function AdminProfissionaisContent() {
     
     if (configs.length > 0) {
       setConfigAgenda({
-        dias_semana: configs[0].dias_semana || [1, 2, 3, 4, 5, 6],
+        dias_semana: configs[0].dias_semana || [2, 3, 4, 5, 6],
         horario_inicio: configs[0].horario_inicio || '09:00',
         horario_fim: configs[0].horario_fim || '18:00',
         horario_almoco_inicio: configs[0].horario_almoco_inicio || '',
         horario_almoco_fim: configs[0].horario_almoco_fim || '',
-        intervalo_minutos: configs[0].intervalo_minutos || 30,
+        intervalo_minutos: configs[0].intervalo_minutos || 60,
       });
       setConfigAgendaId(configs[0].id);
     } else {
@@ -432,17 +432,12 @@ function AdminProfissionaisContent() {
                     </div>
                   </div>
                   <div>
-                    <label className="text-sm font-medium mb-2 block">
-                      {editingProfissional ? 'Nova Senha (deixe vazio para não alterar)' : 'Senha de Acesso *'}
+                    <label className="text-sm font-medium mb-2 block text-gray-300">
+                      Acesso ao Painel do Profissional
                     </label>
-                    <Input
-                      type="password"
-                      value={formData.senha_acesso}
-                      onChange={(e) => setFormData({ ...formData, senha_acesso: e.target.value })}
-                      required={!editingProfissional}
-                      placeholder={editingProfissional ? "Deixe vazio para manter a atual" : "Mínimo 6 caracteres"}
-                      className="bg-[#0a0a0a] border-[#2a2a2a]"
-                    />
+                    <p className="text-xs text-gray-400 rounded-md border border-[#2a2a2a] bg-[#0a0a0a] p-2.5">
+                      A autenticação usa exclusivamente o Supabase Auth (e-mail e senha criptografada). Para criar ou redefinir senha, utilize a tela de Login / Recuperação via WhatsApp.
+                    </p>
                   </div>
                   <div>
                     <label className="text-sm font-medium mb-2 block">Histórico Profissional</label>
